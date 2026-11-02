@@ -237,6 +237,10 @@ func (s *importSet) hasBinary(name string) bool {
 	return false
 }
 
+func firstFieldAwk(field string) string {
+	return fmt.Sprintf(`awk '!n && /^%s:/ {print $2; n=1}'`, field)
+}
+
 // binaryFieldAwk prints the Binary field of the first paragraph apt-cache
 // showsrc prints, continuation lines included. A large source wraps that
 // field over several lines - libreoffice lists some 200 binaries on five -
@@ -250,7 +254,7 @@ const binaryFieldAwk = `awk '!done && /^Binary:/ {p=1; sub(/^Binary:[ \t]*/, "")
 // along with every binary that source produces.
 func (s *importSandbox) sourceOf(binary string) (*sourcePackage, error) {
 	out, err := s.u.shell.Output(fmt.Sprintf(
-		"apt-cache %s showsrc %s | grep -m1 '^Package:' | cut -d' ' -f2", s.opts(), sq(binary)))
+		"apt-cache %s showsrc %s | %s", s.opts(), sq(binary), firstFieldAwk("Package")))
 	name := strings.TrimSpace(lastLine(out))
 	if err != nil || name == "" {
 		return nil, fmt.Errorf("no source package found for %q in %s %s",
@@ -260,7 +264,7 @@ func (s *importSandbox) sourceOf(binary string) (*sourcePackage, error) {
 	pkg := &sourcePackage{Name: name}
 
 	if version, verErr := s.u.shell.Output(fmt.Sprintf(
-		"apt-cache %s showsrc %s | grep -m1 '^Version:' | cut -d' ' -f2", s.opts(), sq(name))); verErr == nil {
+		"apt-cache %s showsrc %s | %s", s.opts(), sq(name), firstFieldAwk("Version"))); verErr == nil {
 		pkg.Version = strings.TrimSpace(lastLine(version))
 	}
 
@@ -361,8 +365,8 @@ func (t *targetView) close() {
 // whether it is there at all.
 func (t *targetView) version(pkg string) (string, bool) {
 	out, err := t.u.shell.Output(fmt.Sprintf(
-		"apt-cache %s --no-all-versions show %s | grep -m1 '^Version:' | cut -d' ' -f2",
-		sandboxAptOpts(t.root), sq(pkg)))
+		"apt-cache %s --no-all-versions show %s | %s",
+		sandboxAptOpts(t.root), sq(pkg), firstFieldAwk("Version")))
 	if err != nil {
 		return "", false
 	}

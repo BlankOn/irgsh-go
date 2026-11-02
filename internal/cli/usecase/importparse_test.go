@@ -1,8 +1,10 @@
 package usecase
 
 import (
+	"strings"
 	"testing"
 
+	"github.com/blankon/irgsh-go/pkg/systemutil"
 	"github.com/stretchr/testify/assert"
 )
 
@@ -82,4 +84,14 @@ func TestImportSet_RepresentativesNamesOnePackagePerAddedSource(t *testing.T) {
 	// What the maintainer asked for, plus one binary of each added source:
 	// the repo worker expands it back to every binary of both sources.
 	assert.Equal(t, []string{"strongswan", "libnl-3-200"}, set.representatives([]string{"strongswan"}))
+}
+
+func TestFirstFieldAwk_ReadsLargeOutputToTheEnd(t *testing.T) {
+	large := "{ printf 'Package: linux\\nVersion: 6.17-1\\n'; head -c 4194304 /dev/zero | tr '\\0' 'x'; printf '\\nPackage: other\\n'; }"
+
+	for field, want := range map[string]string{"Package": "linux", "Version": "6.17-1"} {
+		out, err := systemutil.CmdExec(large+" | "+firstFieldAwk(field), "", "")
+		assert.NoError(t, err, field)
+		assert.Equal(t, want, strings.TrimSpace(out), field)
+	}
 }
