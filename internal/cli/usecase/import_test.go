@@ -439,7 +439,7 @@ func (s *scriptedShell) aptCache(cmd string) (string, bool) {
 			return "", true
 		}
 		switch {
-		case strings.Contains(cmd, "'^Version:'"):
+		case strings.Contains(cmd, "/^Version:/"):
 			return source.version, true
 		case strings.Contains(cmd, "/^Binary:/"):
 			return strings.Join(source.binaries, "\n"), true

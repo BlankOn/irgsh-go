@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"path/filepath"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/blankon/irgsh-go/internal/chief/domain"
+	"github.com/blankon/irgsh-go/pkg/systemutil"
 )
 
 func TestCollectKeyrings_FindsKeyringsInEveryDirectory(t *testing.T) {
@@ -323,5 +325,20 @@ func TestPinStanza(t *testing.T) {
 	want := "Package: libreoffice-core-nogui\nPin: version 4:25.2.3-2+deb13u6\nPin-Priority: 990\n"
 	if got := pinStanza("libreoffice-core-nogui", "4:25.2.3-2+deb13u6"); got != want {
 		t.Fatalf("pinStanza = %q, want %q", got, want)
+	}
+}
+
+func TestFirstFieldAwk_ReadsLargeOutputToTheEnd(t *testing.T) {
+	large := "{ printf 'Package: linux\\nVersion: 6.17-1\\n'; head -c 4194304 /dev/zero | tr '\\0' 'x'; printf '\\nPackage: other\\n'; }"
+	logPath := filepath.Join(t.TempDir(), "import.log")
+
+	for field, want := range map[string]string{"Package": "linux", "Version": "6.17-1"} {
+		out, err := systemutil.CmdExecContext(context.Background(), large+" | "+firstFieldAwk(field), "read "+field, logPath)
+		if err != nil {
+			t.Fatalf("%s: %v", field, err)
+		}
+		if got := strings.TrimSpace(lastLine(out)); got != want {
+			t.Fatalf("%s = %q, want %q", field, got, want)
+		}
 	}
 }

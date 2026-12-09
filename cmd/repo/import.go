@@ -503,7 +503,7 @@ func (a *aptSandbox) resolveSourcePackages(logPath string, packages []string) ([
 	for _, pkg := range packages {
 		out, err := systemutil.CmdExecContext(
 			a.ctx,
-			fmt.Sprintf("apt-cache %s showsrc %s | grep -m1 '^Package:' | cut -d' ' -f2", a.aptOpts(), sq(pkg)),
+			fmt.Sprintf("apt-cache %s showsrc %s | %s", a.aptOpts(), sq(pkg), firstFieldAwk("Package")),
 			"Resolving the source package of "+pkg,
 			logPath,
 		)
@@ -539,7 +539,7 @@ func (a *aptSandbox) sourceMetadata(logPath, source string) sourceMeta {
 	read := func(field string) string {
 		out, err := systemutil.CmdExecContext(
 			a.ctx,
-			fmt.Sprintf("apt-cache %s showsrc %s | grep -m1 '^%s:' | cut -d' ' -f2", a.aptOpts(), sq(source), field),
+			fmt.Sprintf("apt-cache %s showsrc %s | %s", a.aptOpts(), sq(source), firstFieldAwk(field)),
 			"Reading the "+strings.ToLower(field)+" of "+source,
 			logPath,
 		)
@@ -576,6 +576,10 @@ func (a *aptSandbox) fetchSource(logPath, source string) error {
 		logPath,
 	)
 	return err
+}
+
+func firstFieldAwk(field string) string {
+	return fmt.Sprintf(`awk '!n && /^%s:/ {print $2; n=1}'`, field)
 }
 
 // binaryFieldAwk prints the Binary field of the first paragraph apt-cache
