@@ -15,11 +15,11 @@ import (
 )
 
 func newTestSubmissionService(tq TaskQueue, fs FileStorage, gpg GPGVerifier, js JobStore, iso ISOJobStore) *SubmissionService {
-	return NewSubmissionService(tq, fs, gpg, js, iso, nil)
+	return NewSubmissionService(tq, fs, gpg, js, iso, nil, nil)
 }
 
 func newTestImportService(tq TaskQueue, store ImportJobStore) *SubmissionService {
-	return NewSubmissionService(tq, &mockFileStorage{}, &mockGPGVerifier{}, nil, nil, store)
+	return NewSubmissionService(tq, &mockFileStorage{}, &mockGPGVerifier{}, nil, nil, store, nil)
 }
 
 func TestSubmitPackage_ValidationErrors(t *testing.T) {

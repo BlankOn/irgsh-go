@@ -351,13 +351,13 @@ func TestDashboardService_RenderLogViewerHTML(t *testing.T) {
 
 func TestDashboardService_BuildJobViews_NilJobStore(t *testing.T) {
 	ds := &DashboardService{jobStore: nil}
-	views := ds.buildJobViews()
+	views := ds.buildJobViews(nil)
 	assert.Nil(t, views)
 }
 
 func TestDashboardService_BuildISOJobViews_NilISOStore(t *testing.T) {
 	ds := &DashboardService{isoStore: nil}
-	views := ds.buildISOJobViews()
+	views := ds.buildISOJobViews(nil)
 	assert.Nil(t, views)
 }
 
@@ -375,7 +375,7 @@ func TestDashboardService_BuildISOJobViews(t *testing.T) {
 	}
 
 	ds := &DashboardService{isoStore: isoStore}
-	views := ds.buildISOJobViews()
+	views := ds.buildISOJobViews(nil)
 	require.Len(t, views, 4)
 	assert.Equal(t, "status-online", views[0].StatusClass)
 	assert.Equal(t, "status-offline", views[1].StatusClass)

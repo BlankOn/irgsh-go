@@ -470,6 +470,12 @@
             from { transform: rotate(0deg); }
             to { transform: rotate(360deg); }
         }
+        .pending-reason {
+            max-width: 220px;
+            font-size: 0.85em;
+            color: #dc2626;
+            white-space: normal;
+        }
         .spinning-gear {
             vertical-align: middle;
             animation: spin-gear 2s linear infinite;
@@ -636,6 +642,9 @@
                             {{- else}}
                             <span class="{{.StatusClass}}">{{.StatusText}}</span>
                             {{- end}}
+                            {{- if .PendingReason}}
+                            <div class="pending-reason">{{.PendingReason}}</div>
+                            {{- end}}
                         </td>
                     </tr>
                 {{- end}}
@@ -675,6 +684,9 @@
                             {{- else}}
                             <span class="{{.StatusClass}}">{{.State}}</span>
                             {{- end}}
+                            {{- if .PendingReason}}
+                            <div class="pending-reason">{{.PendingReason}}</div>
+                            {{- end}}
                             <br><a href="/logs/stream?id={{.TaskUUID}}&amp;type=import" target="_blank">log</a>
                         </td>
                     </tr>
@@ -706,7 +718,7 @@
                         <td>{{.TimeFormatted}}<br><span class="metric">({{.TimeRelative}})</span></td>
                         <td>{{.Dist}}</td>
                         <td>{{.Branch}}</td>
-                        <td><span class="{{.StatusClass}}">{{.State}}</span><br><a href="/logs/stream?id={{.TaskUUID}}&amp;type=iso" target="_blank">log</a></td>
+                        <td><span class="{{.StatusClass}}">{{.State}}</span>{{if .PendingReason}}<div class="pending-reason">{{.PendingReason}}</div>{{end}}<br><a href="/logs/stream?id={{.TaskUUID}}&amp;type=iso" target="_blank">log</a></td>
                         <td class="mono">{{.TaskUUID}}</td>
                     </tr>
                 {{- end}}

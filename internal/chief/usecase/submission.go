@@ -33,6 +33,7 @@ type SubmissionService struct {
 	jobStore    JobStore
 	isoStore    ISOJobStore
 	importStore ImportJobStore
+	workers     InstanceRegistry
 }
 
 func NewSubmissionService(
@@ -42,6 +43,7 @@ func NewSubmissionService(
 	jobStore JobStore,
 	isoStore ISOJobStore,
 	importStore ImportJobStore,
+	workers InstanceRegistry,
 ) *SubmissionService {
 	return &SubmissionService{
 		taskQueue:   taskQueue,
@@ -50,6 +52,7 @@ func NewSubmissionService(
 		jobStore:    jobStore,
 		isoStore:    isoStore,
 		importStore: importStore,
+		workers:     workers,
 	}
 }
 
@@ -68,6 +71,9 @@ func (ss *SubmissionService) SubmitPackage(submission domain.Submission) (domain
 	}
 	if !domain.SafeIDPattern.MatchString(submission.Tarball) {
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "invalid tarball identifier")
+	}
+	if err := requireOnlineWorkers(ss.workers, submission.Dist, packageWorkerTypes); err != nil {
+		return domain.SubmitPayloadResponse{}, err
 	}
 
 	submission.Timestamp = time.Now()
@@ -149,6 +155,9 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 	if err != nil {
 		log.Printf("Job not found for retry: %s: %v\n", oldTaskUUID, err)
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusNotFound, `{"error": "job not found"}`)
+	}
+	if err := requireOnlineWorkers(ss.workers, job.Dist, packageWorkerTypes); err != nil {
+		return domain.SubmitPayloadResponse{}, err
 	}
 
 	parts := strings.Split(oldTaskUUID, "_")
@@ -256,6 +265,9 @@ func (ss *SubmissionService) BuildISO(submission domain.ISOSubmission) (domain.S
 	if submission.Branch == "" {
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "branch is required")
 	}
+	if err := requireOnlineWorkers(ss.workers, submission.Dist, isoWorkerTypes); err != nil {
+		return domain.SubmitPayloadResponse{}, err
+	}
 
 	submission.Timestamp = time.Now()
 	submission.TaskUUID = submission.Timestamp.Format("2006-01-02-150405") + "_" + uuid.New().String() + "_iso"
@@ -344,6 +356,9 @@ func (ss *SubmissionService) ImportPackages(submission domain.ImportSubmission) 
 			return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest,
 				"keyringPath must be an absolute path to a .gpg or .asc keyring on the repo worker")
 		}
+	}
+	if err := requireOnlineWorkers(ss.workers, submission.Dist, importWorkerTypes); err != nil {
+		return domain.SubmitPayloadResponse{}, err
 	}
 
 	submission.Timestamp = time.Now()

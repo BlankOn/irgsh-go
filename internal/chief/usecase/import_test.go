@@ -183,7 +183,7 @@ func TestDashboardImportJobState_ResolvedFromTaskQueue(t *testing.T) {
 	}
 
 	ds := &DashboardService{importStore: store, taskQueue: tq}
-	views := ds.buildImportJobViews()
+	views := ds.buildImportJobViews(nil)
 	require.Len(t, views, 4)
 
 	// A job the worker has already failed must not stay PENDING on the board.
@@ -245,7 +245,7 @@ func TestImportJobView_SpinnerAndImporter(t *testing.T) {
 		},
 	}
 	ds := &DashboardService{importStore: store}
-	views := ds.buildImportJobViews()
+	views := ds.buildImportJobViews(nil)
 	require.Len(t, views, 4)
 
 	// A running job shows the spinner, exactly like a packaging job.
