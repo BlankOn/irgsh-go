@@ -62,12 +62,14 @@ func newSubmissionSvc(tq TaskQueue, st FileStorage, gpg GPGVerifier, reg *monito
 	var js JobStore
 	var is ISOJobStore
 	var imp ImportJobStore
+	var ir InstanceRegistry
 	if reg != nil {
 		js = reg
 		is = reg
 		imp = reg
+		ir = reg
 	}
-	return NewSubmissionService(tq, st, gpg, js, is, imp)
+	return NewSubmissionService(tq, st, gpg, js, is, imp, ir)
 }
 
 // newCancelSvc constructs a CancelService, avoiding a non-nil interface

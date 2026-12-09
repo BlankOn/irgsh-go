@@ -103,6 +103,7 @@ type JobView struct {
 	StatusClass     string
 	StatusText      string
 	ShowSpinner     bool
+	PendingReason   string
 	TaskUUID        string
 }
 
@@ -113,6 +114,7 @@ type ISOJobView struct {
 	Branch        string
 	State         string
 	StatusClass   string
+	PendingReason string
 	TaskUUID      string
 }
 
@@ -127,6 +129,7 @@ type ImportJobView struct {
 	State          string
 	StatusClass    string
 	ShowSpinner    bool
+	PendingReason  string
 	TaskUUID       string
 }
 
@@ -200,10 +203,12 @@ func (d *DashboardService) buildDashboardData() DashboardData {
 	}
 	data.HasMonitoring = true
 
+	var online onlineDists
 	instances, err := d.registry.ListInstances("", "")
 	if err != nil {
 		log.Printf("Failed to list instances: %v\n", err)
 	} else {
+		online = onlineDistsFrom(instances)
 		summary, err := d.registry.GetSummary()
 		if err != nil {
 			log.Printf("Failed to get summary: %v\n", err)
@@ -211,9 +216,9 @@ func (d *DashboardService) buildDashboardData() DashboardData {
 		data.Summary = buildSummaryView(summary)
 		data.Workers = buildWorkerViews(instances)
 	}
-	data.Jobs = d.buildJobViews()
-	data.ISOJobs = d.buildISOJobViews()
-	data.ImportJobs = d.buildImportJobViews()
+	data.Jobs = d.buildJobViews(online)
+	data.ISOJobs = d.buildISOJobViews(online)
+	data.ImportJobs = d.buildImportJobViews(online)
 
 	return data
 }
@@ -277,7 +282,7 @@ func buildWorkerViews(instances []*monitoring.InstanceInfo) []WorkerView {
 	return views
 }
 
-func (d *DashboardService) buildJobViews() []JobView {
+func (d *DashboardService) buildJobViews(online onlineDists) []JobView {
 	if d.jobStore == nil {
 		return nil
 	}
@@ -299,7 +304,16 @@ func (d *DashboardService) buildJobViews() []JobView {
 
 	views := make([]JobView, 0, len(jobs))
 	for _, job := range jobs {
-		views = append(views, buildJobView(job, jakartaLoc))
+		view := buildJobView(job, jakartaLoc)
+		if online != nil && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
+			needed := packageWorkerTypes
+			if job.BuildState == "SUCCESS" {
+				needed = []monitoring.InstanceType{monitoring.InstanceTypeRepo}
+			}
+			markStuck(&view.PendingReason, &view.StatusClass, &view.StatusText, &view.ShowSpinner,
+				online.missingWorker(job.Dist, needed))
+		}
+		views = append(views, view)
 	}
 	return views
 }
@@ -432,7 +446,7 @@ func buildJobView(job *storage.JobInfo, loc *time.Location) JobView {
 	}
 }
 
-func (d *DashboardService) buildISOJobViews() []ISOJobView {
+func (d *DashboardService) buildISOJobViews(online onlineDists) []ISOJobView {
 	if d.isoStore == nil {
 		return nil
 	}
@@ -456,7 +470,7 @@ func (d *DashboardService) buildISOJobViews() []ISOJobView {
 		statusClass := jobStateClass(job.State)
 
 		jakartaTime := job.SubmittedAt.In(jakartaLoc)
-		views = append(views, ISOJobView{
+		view := ISOJobView{
 			TimeFormatted: jakartaTime.Format("2006-01-02 15:04:05 MST"),
 			TimeRelative:  formatRelativeTime(job.SubmittedAt),
 			Dist:          job.Dist,
@@ -464,12 +478,18 @@ func (d *DashboardService) buildISOJobViews() []ISOJobView {
 			State:         job.State,
 			StatusClass:   statusClass,
 			TaskUUID:      job.TaskUUID,
-		})
+		}
+		if online != nil && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
+			spinner := false
+			markStuck(&view.PendingReason, &view.StatusClass, &view.State, &spinner,
+				online.missingWorker(job.Dist, isoWorkerTypes))
+		}
+		views = append(views, view)
 	}
 	return views
 }
 
-func (d *DashboardService) buildImportJobViews() []ImportJobView {
+func (d *DashboardService) buildImportJobViews(online onlineDists) []ImportJobView {
 	if d.importStore == nil {
 		return nil
 	}
@@ -491,7 +511,7 @@ func (d *DashboardService) buildImportJobViews() []ImportJobView {
 	for _, job := range importJobs {
 		job.State = d.resolveTaskState("import", job.TaskUUID, job.State, d.importStore.UpdateImportJobState)
 		jakartaTime := job.SubmittedAt.In(jakartaLoc)
-		views = append(views, ImportJobView{
+		view := ImportJobView{
 			TimeFormatted:  jakartaTime.Format("2006-01-02 15:04:05 MST"),
 			TimeRelative:   formatRelativeTime(job.SubmittedAt),
 			SourceURL:      job.SourceURL,
@@ -503,7 +523,12 @@ func (d *DashboardService) buildImportJobViews() []ImportJobView {
 			StatusClass:    jobStateClass(job.State),
 			ShowSpinner:    isJobRunning(job.State),
 			TaskUUID:       job.TaskUUID,
-		})
+		}
+		if online != nil && job.TargetDist != "" && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
+			markStuck(&view.PendingReason, &view.StatusClass, &view.State, &view.ShowSpinner,
+				online.missingWorker(job.TargetDist, importWorkerTypes))
+		}
+		views = append(views, view)
 	}
 	return views
 }
@@ -635,4 +660,14 @@ func formatRelativeTime(t time.Time) string {
 		return "1 day ago"
 	}
 	return fmt.Sprintf("%d days ago", days)
+}
+
+func markStuck(reason, class, text *string, spinner *bool, missing string) {
+	if missing == "" {
+		return
+	}
+	*reason = missing
+	*class = "status-offline"
+	*text = "STUCK"
+	*spinner = false
 }

@@ -32,6 +32,10 @@ Chief is distribution-agnostic. Each builder, repo, and ISO worker has one fixed
 instances may serve one distribution while an instance never serves a different
 distribution. Workers also validate the distribution carried by a task instead
 of trusting routing alone.
+Chief queues a package, retry, import, or ISO task only when the heartbeat
+registry shows an online worker of each needed type for that distribution, and
+otherwise rejects it with the missing worker. The dashboard marks a queued job
+STUCK, with the same reason, when its workers go away later.
 
 ## Components
 
@@ -161,7 +165,7 @@ logs live on chief's filesystem and must stay confined to their assigned paths.
 Redis holds instance records, task delivery, live logs, and cancellation marks.
 Worker identity combines hostname, component type, and distribution so multiple
 distribution workers on one host remain distinct. Heartbeat expiry affects
-availability reporting, not durable job ownership.
+availability reporting and submission acceptance, not durable job ownership.
 
 Repo owns reprepro databases and exported archives. A running reprepro mutation
 is an integrity boundary: interruption during injection or export can corrupt the
