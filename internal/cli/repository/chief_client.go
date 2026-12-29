@@ -552,13 +552,17 @@ func (c *HTTPChiefClient) Cancel(ctx context.Context, pipelineID string) (domain
 	return cr, nil
 }
 
-func (c *HTTPChiefClient) Retry(ctx context.Context, pipelineID string) (domain.RetryResponse, error) {
+func (c *HTTPChiefClient) Retry(ctx context.Context, pipelineID, arch string) (domain.RetryResponse, error) {
 	base, err := c.baseURL()
 	if err != nil {
 		return domain.RetryResponse{}, err
 	}
 
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/retry?uuid="+url.QueryEscape(pipelineID), nil)
+	query := url.Values{"uuid": {pipelineID}}
+	if arch != "" {
+		query.Set("arch", arch)
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, base+"/api/v1/retry?"+query.Encode(), nil)
 	if err != nil {
 		return domain.RetryResponse{}, err
 	}

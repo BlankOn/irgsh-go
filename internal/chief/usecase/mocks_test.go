@@ -167,6 +167,7 @@ type mockJobStore struct {
 	recordJobFn       func(job monitoring.JobInfo) error
 	getRecentJobsFn   func(limit int) ([]*monitoring.JobInfo, error)
 	getJobFn          func(taskUUID string) (*monitoring.JobInfo, error)
+	submissionJobs    []*monitoring.JobInfo
 	updateJobStateFn  func(taskUUID string, state string) error
 	updateJobStagesFn func(taskUUID, buildState, repoState, currentStage string) error
 }
@@ -190,6 +191,10 @@ func (m *mockJobStore) GetJob(taskUUID string) (*monitoring.JobInfo, error) {
 		return m.getJobFn(taskUUID)
 	}
 	return nil, errors.New("not found")
+}
+
+func (m *mockJobStore) GetSubmissionJobs(string) ([]*monitoring.JobInfo, error) {
+	return m.submissionJobs, nil
 }
 
 func (m *mockJobStore) UpdateJobState(taskUUID string, state string) error {

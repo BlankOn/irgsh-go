@@ -22,7 +22,7 @@ type ChiefService interface {
 	GetMaintainers() []domain.Maintainer
 	ListMaintainersRaw() (string, error)
 	SubmitPackage(domain.Submission) (domain.SubmitPayloadResponse, error)
-	RetryPipeline(string) (domain.SubmitPayloadResponse, error)
+	RetryPipeline(oldTaskUUID, arch string) (domain.SubmitPayloadResponse, error)
 	CancelJob(string) (domain.CancelResponse, error)
 	BuildStatus(string) (domain.BuildStatusResponse, error)
 	ISOStatus(string) (string, string, error)
@@ -239,7 +239,7 @@ func RetryHandler(w http.ResponseWriter, r *http.Request) {
 	}
 	oldTaskUUID := keys[0]
 
-	payload, err := chiefService.RetryPipeline(oldTaskUUID)
+	payload, err := chiefService.RetryPipeline(oldTaskUUID, r.URL.Query().Get("arch"))
 	if err != nil {
 		writeUsecaseError(w, err)
 		return

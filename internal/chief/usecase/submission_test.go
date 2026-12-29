@@ -213,7 +213,7 @@ func TestRetryPipeline_ValidationErrors(t *testing.T) {
 	svc := newTestSubmissionService(&mockTaskQueue{}, &mockFileStorage{}, &mockGPGVerifier{}, &mockJobStore{}, nil)
 
 	t.Run("invalid pipeline id", func(t *testing.T) {
-		_, err := svc.RetryPipeline("bad/id")
+		_, err := svc.RetryPipeline("bad/id", "")
 		require.Error(t, err)
 		var httpErr httputil.HTTPError
 		require.True(t, errors.As(err, &httpErr))
@@ -222,7 +222,7 @@ func TestRetryPipeline_ValidationErrors(t *testing.T) {
 
 	t.Run("nil job store", func(t *testing.T) {
 		svc := newTestSubmissionService(&mockTaskQueue{}, &mockFileStorage{}, &mockGPGVerifier{}, nil, nil)
-		_, err := svc.RetryPipeline("valid-id")
+		_, err := svc.RetryPipeline("valid-id", "")
 		require.Error(t, err)
 		var httpErr httputil.HTTPError
 		require.True(t, errors.As(err, &httpErr))
@@ -236,7 +236,7 @@ func TestRetryPipeline_ValidationErrors(t *testing.T) {
 			},
 		}
 		svc := newTestSubmissionService(&mockTaskQueue{}, &mockFileStorage{}, &mockGPGVerifier{}, js, nil)
-		_, err := svc.RetryPipeline("valid-id")
+		_, err := svc.RetryPipeline("valid-id", "")
 		require.Error(t, err)
 		var httpErr httputil.HTTPError
 		require.True(t, errors.As(err, &httpErr))
@@ -258,7 +258,7 @@ func TestRetryPipeline_MissingTarball(t *testing.T) {
 	}
 	svc := newTestSubmissionService(&mockTaskQueue{}, storage, &mockGPGVerifier{}, js, nil)
 
-	_, err := svc.RetryPipeline("2024-01-01-120000_uuid_FINGERPRINT_pkg")
+	_, err := svc.RetryPipeline("2024-01-01-120000_uuid_FINGERPRINT_pkg", "")
 	require.Error(t, err)
 	var httpErr httputil.HTTPError
 	require.True(t, errors.As(err, &httpErr))

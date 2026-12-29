@@ -88,11 +88,12 @@ type ISOConfig struct {
 
 type RepoConfig struct {
 	Workdir                    string `json:"workdir" validate:"required"`
-	DistName                   string `json:"dist_name"`                            // BlankOn
-	DistLabel                  string `json:"dist_label"`                           // BlankOn
-	DistCodename               string `json:"dist_codename" validate:"required"`    // verbeek - also this repo's queue identity
-	DistComponents             string `json:"dist_components" validate:"required"`  // main restricted extras extras-restricted
-	DistSupportedArchitectures string `json:"dist_supported_architectures"`         // amd64 source
+	DistName                   string `json:"dist_name"`                           // BlankOn
+	DistLabel                  string `json:"dist_label"`                          // BlankOn
+	DistCodename               string `json:"dist_codename" validate:"required"`   // verbeek - also this repo's queue identity
+	DistComponents             string `json:"dist_components" validate:"required"` // main restricted extras extras-restricted
+	DistSupportedArchitectures string `json:"dist_supported_architectures"`        // amd64 source
+	BuildArchitectures         string `json:"build_architectures"`
 	DistVersion                string `json:"dist_version"`                         // 12.0
 	DistVersionDesc            string `json:"dist_version_desc"`                    // BlankOn Linux 12.0 Verbeek
 	DistSigningKey             string `json:"dist_signing_key" validate:"required"` // 55BD65A0B3DA3A59ACA60932E2FE388D53B56A71

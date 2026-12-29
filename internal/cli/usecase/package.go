@@ -351,6 +351,7 @@ func (u *CLIUsecase) SubmitPackage(ctx context.Context, params domain.SubmitPara
 	// Build submission
 	submission := domain.Submission{
 		Dist:                   params.Dist,
+		Architectures:          params.Architectures,
 		PackageName:            packageName,
 		PackageVersion:         packageVersion,
 		PackageExtendedVersion: packageExtendedVersion,
@@ -408,6 +409,19 @@ func (u *CLIUsecase) SubmitPackage(ctx context.Context, params domain.SubmitPara
 
 	fmt.Println("Submission succeeded. Pipeline ID:")
 	fmt.Println(submitResp.PipelineID)
+	if len(submitResp.Builds) > 1 {
+		for _, build := range submitResp.Builds {
+			if build.Error != "" {
+				fmt.Printf("%s: not queued: %s\n", build.Arch, build.Error)
+				fmt.Printf("  Retry it with: irgsh-cli retry %s\n", build.PipelineID)
+				continue
+			}
+			fmt.Printf("%s: %s\n", build.Arch, build.PipelineID)
+		}
+	}
+	if len(params.Architectures) > 0 && len(submitResp.Builds) == 0 {
+		fmt.Println("Warning: this irgsh-chief is too old to choose architectures, so --arch was ignored")
+	}
 
 	// Persist pipeline ID
 	if err := u.pipelines.SavePackageID(submitResp.PipelineID); err != nil {

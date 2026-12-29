@@ -1,10 +1,12 @@
 package usecase
 
 import (
+	"fmt"
 	"log"
 	"net/http"
 
 	"github.com/blankon/irgsh-go/internal/chief/domain"
+	"github.com/blankon/irgsh-go/internal/monitoring"
 	"github.com/blankon/irgsh-go/pkg/httputil"
 )
 
@@ -107,7 +109,39 @@ func (cs *CancelService) cancelPackage(taskUUID string) (domain.CancelResponse, 
 		return cs.alreadyCanceled(taskUUID, cs.updatePackageState), nil
 	}
 
-	return cs.request(taskUUID, pipelineState, cs.updatePackageState)
+	resp, err := cs.request(taskUUID, pipelineState, cs.updatePackageState)
+	if err != nil {
+		return resp, err
+	}
+	for _, sibling := range cs.runningSiblings(taskUUID) {
+		resp.Message += fmt.Sprintf("; the %s job of this submission is still running: %s", jobArch(sibling), sibling.TaskUUID)
+	}
+	return resp, nil
+}
+
+func (cs *CancelService) runningSiblings(taskUUID string) []*monitoring.JobInfo {
+	if cs.jobStore == nil {
+		return nil
+	}
+	job, err := cs.jobStore.GetJob(taskUUID)
+	if err != nil || job == nil {
+		return nil
+	}
+	jobs, err := cs.jobStore.GetSubmissionJobs(submissionIDOf(job))
+	if err != nil {
+		log.Printf("Failed to list the jobs of %s: %v\n", submissionIDOf(job), err)
+		return nil
+	}
+	var running []*monitoring.JobInfo
+	for _, sibling := range jobs {
+		state := domain.DeriveBuildPipelineState(
+			cs.taskQueue.GetTaskState("build", sibling.TaskUUID), cs.taskQueue.GetTaskState("repo", sibling.TaskUUID))
+		if sibling.TaskUUID != taskUUID && state != "" && !domain.IsFinishedState(state) &&
+			!domain.IsFinishedState(sibling.State) && !cs.IsCanceled(sibling.TaskUUID) {
+			running = append(running, sibling)
+		}
+	}
+	return running
 }
 
 // cancelUntracked handles a job the task queue has no state for. Machinery

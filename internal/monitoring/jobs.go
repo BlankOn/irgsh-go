@@ -39,6 +39,13 @@ func (r *Registry) GetJob(taskUUID string) (*JobInfo, error) {
 	return r.jobStore.GetJob(taskUUID)
 }
 
+func (r *Registry) GetSubmissionJobs(submissionID string) ([]*JobInfo, error) {
+	if r.jobStore == nil {
+		return nil, fmt.Errorf("job store not initialized")
+	}
+	return r.jobStore.GetSubmissionJobs(submissionID)
+}
+
 // UpdateJobState updates the state of a job in SQLite
 func (r *Registry) UpdateJobState(taskUUID string, state string) error {
 	if r.jobStore == nil {

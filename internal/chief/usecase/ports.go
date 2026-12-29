@@ -60,6 +60,7 @@ type JobStore interface {
 	RecordJob(job monitoring.JobInfo) error
 	GetRecentJobs(limit int) ([]*monitoring.JobInfo, error)
 	GetJob(taskUUID string) (*monitoring.JobInfo, error)
+	GetSubmissionJobs(submissionID string) ([]*monitoring.JobInfo, error)
 	UpdateJobState(taskUUID string, state string) error
 	UpdateJobStages(taskUUID, buildState, repoState, currentStage string) error
 }

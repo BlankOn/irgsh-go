@@ -19,6 +19,9 @@ CREATE TABLE IF NOT EXISTS jobs (
     source_url TEXT DEFAULT '',
     package_branch TEXT DEFAULT '',
     source_branch TEXT DEFAULT '',
+    arch TEXT NOT NULL DEFAULT 'amd64',
+    submission_id TEXT NOT NULL DEFAULT '',
+    force_version BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -73,4 +76,7 @@ var columnMigrations = []columnMigration{
 	{table: "jobs", column: "dist", definition: "TEXT NOT NULL DEFAULT ''"},
 	{table: "iso_jobs", column: "dist", definition: "TEXT NOT NULL DEFAULT ''"},
 	{table: "import_jobs", column: "target_dist", definition: "TEXT NOT NULL DEFAULT ''"},
+	{table: "jobs", column: "arch", definition: "TEXT NOT NULL DEFAULT 'amd64'"},
+	{table: "jobs", column: "submission_id", definition: "TEXT NOT NULL DEFAULT ''"},
+	{table: "jobs", column: "force_version", definition: "BOOLEAN NOT NULL DEFAULT FALSE"},
 }

@@ -15,7 +15,6 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/blankon/irgsh-go/internal/chief/domain"
-	"github.com/blankon/irgsh-go/internal/config"
 	"github.com/blankon/irgsh-go/internal/monitoring"
 	"github.com/blankon/irgsh-go/pkg/httputil"
 	"github.com/blankon/irgsh-go/pkg/systemutil"
@@ -73,13 +72,18 @@ func (ss *SubmissionService) SubmitPackage(submission domain.Submission) (domain
 	if !domain.SafeIDPattern.MatchString(submission.Tarball) {
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "invalid tarball identifier")
 	}
-	if err := requireOnlineWorkers(ss.workers, submission.Dist, packageWorkers(config.DefaultArch)); err != nil {
+	configured := ss.buildArchitectures(submission.Dist)
+	requested, err := requestedArchitectures(submission.Dist, submission.Architectures, configured)
+	if err != nil {
+		return domain.SubmitPayloadResponse{}, err
+	}
+	if err := ss.requireAnyBuilder(submission.Dist, requested); err != nil {
 		return domain.SubmitPayloadResponse{}, err
 	}
 
-	submission.Arch = config.DefaultArch
+	submission.Architectures = nil
 	submission.Timestamp = time.Now()
-	submission.TaskUUID = submission.Timestamp.Format("2006-01-02-150405") + "_" + uuid.New().String() + "_" + submission.MaintainerFingerprint + "_" + submission.PackageName
+	submission.TaskUUID = packageTaskUUID(submission.Timestamp, submission.MaintainerFingerprint, submission.PackageName)
 
 	if err := ss.storage.EnsureDir(filepath.Join(ss.storage.SubmissionsDir(), submission.TaskUUID)); err != nil {
 		log.Println(err)
@@ -110,42 +114,40 @@ func (ss *SubmissionService) SubmitPackage(submission domain.Submission) (domain
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusUnauthorized, "401 Unauthorized")
 	}
 
-	jsonStr, err := json.Marshal(submission)
+	targets, err := ss.buildTargets(submission.TaskUUID, configured, requested)
 	if err != nil {
-		log.Println(err)
-		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "400")
+		return domain.SubmitPayloadResponse{}, err
+	}
+	if err := requireOnlineWorkers(ss.workers, submission.Dist, packageWorkers(targets[0].Arch)); err != nil {
+		return domain.SubmitPayloadResponse{}, err
 	}
 
-	if err := ss.taskQueue.SendBuildChain(submission.TaskUUID, submission.Dist, submission.Arch, jsonStr); err != nil {
-		log.Printf("Could not send build chain: %v\n", err)
-		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusInternalServerError, "500")
-	}
-
-	if ss.jobStore != nil {
-		job := monitoring.JobInfo{
-			TaskUUID:       submission.TaskUUID,
-			Dist:           submission.Dist,
-			PackageName:    submission.PackageName,
-			PackageVersion: submission.PackageVersion,
-			Maintainer:     submission.Maintainer,
-			Component:      submission.Component,
-			IsExperimental: submission.IsExperimental,
-			SubmittedAt:    submission.Timestamp,
-			State:          "PENDING",
-			PackageURL:     submission.PackageURL,
-			SourceURL:      submission.SourceURL,
-			PackageBranch:  submission.PackageBranch,
-			SourceBranch:   submission.SourceBranch,
+	response := domain.SubmitPayloadResponse{PipelineID: submission.TaskUUID}
+	for i, target := range targets {
+		job := submission
+		job.Arch, job.ArchOnly = target.Arch, target.ArchOnly
+		if i == 0 {
+			if err := ss.queueBuild(job); err != nil {
+				return domain.SubmitPayloadResponse{}, err
+			}
+			ss.recordPackageJob(job, submission.TaskUUID, "PENDING")
+			response.Builds = append(response.Builds, domain.PackageBuild{PipelineID: job.TaskUUID, Arch: job.Arch, State: "PENDING"})
+			continue
 		}
-		if err := ss.jobStore.RecordJob(job); err != nil {
-			log.Printf("Failed to record job: %v\n", err)
-		}
-	}
 
-	return domain.SubmitPayloadResponse{PipelineID: submission.TaskUUID}, nil
+		job.TaskUUID = packageTaskUUID(job.Timestamp, job.MaintainerFingerprint, job.PackageName)
+		build := domain.PackageBuild{PipelineID: job.TaskUUID, Arch: job.Arch, State: "PENDING"}
+		if err := ss.queueSibling(job, submission.TaskUUID); err != nil {
+			log.Printf("The %s build of %s was not queued: %v\n", job.Arch, submission.TaskUUID, err)
+			build.State, build.Error = domain.StateFailed, errorMessage(err)
+		}
+		ss.recordPackageJob(job, submission.TaskUUID, build.State)
+		response.Builds = append(response.Builds, build)
+	}
+	return response, nil
 }
 
-func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPayloadResponse, error) {
+func (ss *SubmissionService) RetryPipeline(oldTaskUUID, arch string) (domain.SubmitPayloadResponse, error) {
 	if !domain.SafeIDPattern.MatchString(oldTaskUUID) {
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "invalid pipeline identifier")
 	}
@@ -158,7 +160,12 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 		log.Printf("Job not found for retry: %s: %v\n", oldTaskUUID, err)
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusNotFound, `{"error": "job not found"}`)
 	}
-	if err := requireOnlineWorkers(ss.workers, job.Dist, packageWorkers(config.DefaultArch)); err != nil {
+	job, arch, err = ss.retryTarget(job, arch)
+	if err != nil {
+		return domain.SubmitPayloadResponse{}, err
+	}
+	oldTaskUUID = job.TaskUUID
+	if err := requireOnlineWorkers(ss.workers, job.Dist, packageWorkers(arch)); err != nil {
 		return domain.SubmitPayloadResponse{}, err
 	}
 
@@ -169,7 +176,7 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 	}
 
 	newTimestamp := time.Now()
-	newTaskUUID := newTimestamp.Format("2006-01-02-150405") + "_" + uuid.New().String() + "_" + maintainerFingerprint + "_" + job.PackageName
+	newTaskUUID := packageTaskUUID(newTimestamp, maintainerFingerprint, job.PackageName)
 
 	submissionsDir := ss.storage.SubmissionsDir()
 	oldTarball := filepath.Join(submissionsDir, oldTaskUUID+".tar.gz")
@@ -194,14 +201,18 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 			log.Printf("Failed to copy submission directory: %v\n", err)
 			return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusInternalServerError, `{"error": "failed to copy submission directory for retry"}`)
 		}
+		if err := ss.storage.ChownRecursiveWithSudo(newDir); err != nil {
+			log.Printf("Failed to chown submission directory: %v\n", err)
+		}
 	}
 
 	if err := ss.storage.ChownWithSudo(newTarball); err != nil {
 		log.Printf("Failed to chown tarball: %v\n", err)
 	}
 
-	if err := ss.storage.ChownRecursiveWithSudo(newDir); err != nil {
-		log.Printf("Failed to chown submission directory: %v\n", err)
+	archOnly, err := ss.retryArchOnly(newTaskUUID, job.Dist, arch)
+	if err != nil {
+		return domain.SubmitPayloadResponse{}, err
 	}
 
 	log.Printf("Retry: submission files copied successfully\n")
@@ -210,7 +221,8 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 		TaskUUID:              newTaskUUID,
 		Timestamp:             newTimestamp,
 		Dist:                  job.Dist,
-		Arch:                  config.DefaultArch,
+		Arch:                  arch,
+		ArchOnly:              archOnly,
 		PackageName:           job.PackageName,
 		PackageVersion:        job.PackageVersion,
 		PackageURL:            job.PackageURL,
@@ -219,43 +231,22 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 		MaintainerFingerprint: maintainerFingerprint,
 		Component:             job.Component,
 		IsExperimental:        job.IsExperimental,
+		ForceVersion:          job.ForceVersion,
 		PackageBranch:         job.PackageBranch,
 		SourceBranch:          job.SourceBranch,
 	}
 
-	jsonStr, err := json.Marshal(submission)
-	if err != nil {
-		log.Println(err.Error())
-		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusInternalServerError, `{"error": "failed to marshal submission"}`)
+	if err := ss.queueBuild(submission); err != nil {
+		return domain.SubmitPayloadResponse{}, err
 	}
-
-	if err := ss.taskQueue.SendBuildChain(submission.TaskUUID, submission.Dist, submission.Arch, jsonStr); err != nil {
-		log.Printf("Could not send retry build chain: %v\n", err)
-		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusInternalServerError, `{"error": "failed to queue retry task"}`)
-	}
-
-	newJob := monitoring.JobInfo{
-		TaskUUID:       newTaskUUID,
-		Dist:           job.Dist,
-		PackageName:    job.PackageName,
-		PackageVersion: job.PackageVersion,
-		Maintainer:     job.Maintainer,
-		Component:      job.Component,
-		IsExperimental: job.IsExperimental,
-		SubmittedAt:    newTimestamp,
-		State:          "PENDING",
-		PackageURL:     job.PackageURL,
-		SourceURL:      job.SourceURL,
-		PackageBranch:  job.PackageBranch,
-		SourceBranch:   job.SourceBranch,
-	}
-	if err := ss.jobStore.RecordJob(newJob); err != nil {
-		log.Printf("Failed to record retry job: %v\n", err)
-	}
+	ss.recordPackageJob(submission, submissionIDOf(job), "PENDING")
 
 	log.Printf("Job %s retried as new pipeline %s\n", oldTaskUUID, newTaskUUID)
 
-	return domain.SubmitPayloadResponse{PipelineID: newTaskUUID}, nil
+	return domain.SubmitPayloadResponse{
+		PipelineID: newTaskUUID,
+		Builds:     []domain.PackageBuild{{PipelineID: newTaskUUID, Arch: arch, State: "PENDING"}},
+	}, nil
 }
 
 func (ss *SubmissionService) BuildISO(submission domain.ISOSubmission) (domain.SubmitPayloadResponse, error) {

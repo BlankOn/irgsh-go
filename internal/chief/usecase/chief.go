@@ -50,7 +50,7 @@ func NewChiefUsecase(
 		maintainerSvc:      maintainerSvc,
 		uploadSvc:          NewUploadService(storage, gpg),
 		cancelSvc:          cancelSvc,
-		statusSvc:          NewStatusService(taskQueue, cancelSvc),
+		statusSvc:          newStatusSvc(taskQueue, cancelSvc, registry),
 		submissionSvc:      newSubmissionSvc(taskQueue, storage, gpg, registry),
 		dashboardSvc:       dashSvc,
 	}, nil
@@ -84,6 +84,14 @@ func newCancelSvc(tq TaskQueue, signal CancelSignal, reg *monitoring.Registry) *
 		imp = reg
 	}
 	return NewCancelService(tq, signal, js, is, imp)
+}
+
+func newStatusSvc(tq TaskQueue, cancels *CancelService, reg *monitoring.Registry) *StatusService {
+	var js JobStore
+	if reg != nil {
+		js = reg
+	}
+	return NewStatusService(tq, cancels, js)
 }
 
 func newDashboardSvc(version string, tq TaskQueue, ms *MaintainerService, reg *monitoring.Registry) (*DashboardService, error) {
@@ -179,8 +187,8 @@ func (s *ChiefUsecase) CancelJob(taskUUID string) (domain.CancelResponse, error)
 	return s.cancelSvc.CancelJob(taskUUID)
 }
 
-func (s *ChiefUsecase) RetryPipeline(oldTaskUUID string) (domain.SubmitPayloadResponse, error) {
-	return s.submissionSvc.RetryPipeline(oldTaskUUID)
+func (s *ChiefUsecase) RetryPipeline(oldTaskUUID, arch string) (domain.SubmitPayloadResponse, error) {
+	return s.submissionSvc.RetryPipeline(oldTaskUUID, arch)
 }
 
 func (s *ChiefUsecase) UploadArtifact(id string, file io.Reader) error {

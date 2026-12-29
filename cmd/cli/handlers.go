@@ -21,7 +21,7 @@ type CLIService interface {
 	SubmitImport(ctx context.Context, params domain.ImportParams) (domain.SubmitResponse, error)
 	ImportStatus(ctx context.Context, pipelineID string) (domain.ImportStatus, error)
 	ImportLog(ctx context.Context, pipelineID string) (string, error)
-	RetryPipeline(ctx context.Context, pipelineID string) (domain.RetryResponse, error)
+	RetryPipeline(ctx context.Context, pipelineID, arch string) (domain.RetryResponse, error)
 	CancelPipeline(ctx context.Context, pipelineID string) (domain.CancelResponse, error)
 	PruneTmp() (domain.PruneResult, error)
 	UpdateCLI(ctx context.Context) error
@@ -91,6 +91,10 @@ func buildApp(ctx context.Context, svc CLIService, version string) *cli.App {
 					Name:  "force-version",
 					Usage: "Force overwrite existing package version in repository",
 				},
+				cli.StringFlag{
+					Name:  "arch",
+					Usage: "Architecture(s) to build, comma or space separated (default: all that the distribution builds)",
+				},
 				cli.BoolFlag{
 					Name:  "skip-local-build",
 					Usage: "Do not verify the package with a local binary build before submitting",
@@ -111,8 +115,14 @@ func buildApp(ctx context.Context, svc CLIService, version string) *cli.App {
 			},
 		},
 		{
-			Name:   "retry",
-			Usage:  "Retry a failed pipeline",
+			Name:  "retry",
+			Usage: "Retry a failed pipeline, e.g. irgsh-cli retry --arch arm64 <pipeline-id>",
+			Flags: []cli.Flag{
+				cli.StringFlag{
+					Name:  "arch",
+					Usage: "Build this architecture of the submission, even if it was not built before (default: the architecture of the given pipeline)",
+				},
+			},
 			Action: retryAction(ctx, svc),
 		},
 		{
@@ -279,6 +289,7 @@ func packageSubmitAction(ctx context.Context, svc CLIService) cli.ActionFunc {
 			IgnoreChecks:   c.Bool("ignore-checks"),
 			ForceVersion:   c.Bool("force-version"),
 			SkipLocalBuild: c.Bool("skip-local-build"),
+			Architectures:  usecase.SplitPackageNames(c.String("arch")),
 		}
 		_, err := svc.SubmitPackage(ctx, params)
 		return err
@@ -295,8 +306,22 @@ func packageStatusAction(ctx context.Context, svc CLIService) cli.ActionFunc {
 		fmt.Printf("Job Status:   %s\n", status.JobStatus)
 		fmt.Printf("Build Status: %s\n", status.BuildStatus)
 		fmt.Printf("Repo Status:  %s\n", status.RepoStatus)
+		if len(status.Builds) > 1 {
+			fmt.Println("\nArchitectures:")
+			for _, build := range status.Builds {
+				fmt.Printf("  %-8s %-10s build: %s, repo: %s\n", build.Arch, build.State, orDash(build.BuildStatus), orDash(build.RepoStatus))
+				fmt.Printf("           %s\n", build.PipelineID)
+			}
+		}
 		return nil
 	}
+}
+
+func orDash(state string) string {
+	if state == "" {
+		return "-"
+	}
+	return state
 }
 
 func packageLogAction(ctx context.Context, svc CLIService) cli.ActionFunc {
@@ -396,7 +421,7 @@ func importLogAction(ctx context.Context, svc CLIService) cli.ActionFunc {
 func retryAction(ctx context.Context, svc CLIService) cli.ActionFunc {
 	return func(c *cli.Context) error {
 		pipelineID := c.Args().First()
-		_, err := svc.RetryPipeline(ctx, pipelineID)
+		_, err := svc.RetryPipeline(ctx, pipelineID, c.String("arch"))
 		return err
 	}
 }

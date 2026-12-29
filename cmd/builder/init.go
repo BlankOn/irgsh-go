@@ -275,7 +275,7 @@ transient() {
 attempt=1
 while true; do
     : > "$log"
-    pbuilder --build /tmp/build/*.dsc 2>&1 | tee -a "$log"
+    pbuilder --build ${ARCH_ONLY:+--binary-arch} /tmp/build/*.dsc 2>&1 | tee -a "$log"
     rc=${PIPESTATUS[0]}
     [ "$rc" -eq 0 ] && break
     if [ "$attempt" -ge "$attempts" ] || ! transient; then

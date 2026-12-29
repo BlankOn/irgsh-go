@@ -156,7 +156,7 @@ func TestRetryPipeline_RejectsDistWithoutWorkers(t *testing.T) {
 	}}
 	svc := NewSubmissionService(tq, &mockFileStorage{submissionsDir: t.TempDir()}, &mockGPGVerifier{}, js, nil, nil, productionWorkers())
 
-	_, err := svc.RetryPipeline("2026-12-09-162701_abc_ABCDEF_pkg")
+	_, err := svc.RetryPipeline("2026-12-09-162701_abc_ABCDEF_pkg", "")
 
 	requireHTTPError(t, err, http.StatusUnprocessableEntity, "no online repo worker serves dist 'verbeek'")
 	assert.False(t, queued)

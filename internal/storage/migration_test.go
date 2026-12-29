@@ -106,3 +106,34 @@ func TestApplyMigrations_IsIdempotent(t *testing.T) {
 		}
 	}
 }
+
+func TestMigration_PackageJobsFromBeforeArchitecturesAreAmd64(t *testing.T) {
+	dbPath := filepath.Join(t.TempDir(), "irgsh.db")
+	db, err := NewDB(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, column := range []string{"arch", "submission_id", "force_version"} {
+		if _, err := db.Exec("ALTER TABLE jobs DROP COLUMN " + column); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := db.Exec(`INSERT INTO jobs (task_uuid, package_name, package_version, maintainer, component, submitted_at)
+		VALUES ('old-job', 'foo', '1', 'T', 'main', ?)`, time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+
+	db, err = NewDB(dbPath)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	jobs, err := NewJobStore(db, 0).GetSubmissionJobs("old-job")
+	if err != nil || len(jobs) != 1 {
+		t.Fatalf("jobs = %v, err = %v", jobs, err)
+	}
+	if jobs[0].Arch != "amd64" || jobs[0].SubmissionID != "" || jobs[0].ForceVersion {
+		t.Fatalf("unexpected migrated job: %+v", jobs[0])
+	}
+}

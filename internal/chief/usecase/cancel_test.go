@@ -226,7 +226,7 @@ func TestStatusService_ReportsCanceled(t *testing.T) {
 	signal := &mockCancelSignal{requested: map[string]bool{uuid: true}}
 	cancels := NewCancelService(tq, signal, nil, nil, nil)
 
-	resp, err := NewStatusService(tq, cancels).BuildStatus(uuid)
+	resp, err := NewStatusService(tq, cancels, nil).BuildStatus(uuid)
 	require.NoError(t, err)
 	assert.Equal(t, domain.StateCanceled, resp.State)
 	assert.Equal(t, domain.StateCanceled, resp.JobStatus)

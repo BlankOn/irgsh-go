@@ -5,20 +5,21 @@ package domain
 type Submission struct {
 	// Dist is the target distribution to build for and publish into, e.g.
 	// "verbeek". It selects which builder/repo instances handle this job.
-	Dist                   string `json:"dist"`
-	PackageName            string `json:"packageName"`
-	PackageVersion         string `json:"packageVersion"`
-	PackageExtendedVersion string `json:"packageExtendedVersion"`
-	PackageURL             string `json:"packageUrl"`
-	SourceURL              string `json:"sourceUrl"`
-	Maintainer             string `json:"maintainer"`
-	MaintainerFingerprint  string `json:"maintainerFingerprint"`
-	Component              string `json:"component"`
-	IsExperimental         bool   `json:"isExperimental"`
-	ForceVersion           bool   `json:"forceVersion"`
-	Tarball                string `json:"tarball"`
-	PackageBranch          string `json:"packageBranch"`
-	SourceBranch           string `json:"sourceBranch"`
+	Dist                   string   `json:"dist"`
+	Architectures          []string `json:"architectures,omitempty"`
+	PackageName            string   `json:"packageName"`
+	PackageVersion         string   `json:"packageVersion"`
+	PackageExtendedVersion string   `json:"packageExtendedVersion"`
+	PackageURL             string   `json:"packageUrl"`
+	SourceURL              string   `json:"sourceUrl"`
+	Maintainer             string   `json:"maintainer"`
+	MaintainerFingerprint  string   `json:"maintainerFingerprint"`
+	Component              string   `json:"component"`
+	IsExperimental         bool     `json:"isExperimental"`
+	ForceVersion           bool     `json:"forceVersion"`
+	Tarball                string   `json:"tarball"`
+	PackageBranch          string   `json:"packageBranch"`
+	SourceBranch           string   `json:"sourceBranch"`
 }
 
 // SubmitParams holds the CLI input parameters for a package submission.
@@ -33,4 +34,5 @@ type SubmitParams struct {
 	IgnoreChecks   bool
 	ForceVersion   bool
 	SkipLocalBuild bool
+	Architectures  []string
 }

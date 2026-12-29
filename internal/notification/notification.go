@@ -32,6 +32,7 @@ type JobNotificationInfo struct {
 	// With one builder/repo/iso instance per distribution, the notification is
 	// otherwise ambiguous about which one a job ran on.
 	Dist string
+	Arch string
 	// Component is the repository component the package goes into (main,
 	// restricted, extras, ...) - the submission's own "component" field, not
 	// to be confused with the dev/experimental suite split below.
@@ -187,7 +188,7 @@ func SendJobNotification(webhookURL, jobType, taskUUID, status string, jobInfo J
 	// Format: 📦 irgsh-builder: bromo-theme_1.0.0 [verbeek/main] by Herpiko, herpiko/source (branch), herpiko/package (branch) ✅
 	targetTag := ""
 	if targetRepo != "" {
-		targetTag = " [" + targetRepo + "]"
+		targetTag = " [" + strings.TrimSpace(targetRepo+" "+jobInfo.Arch) + "]"
 	}
 	message := fmt.Sprintf("%s%s_%s%s by %s%s %s",
 		componentPrefix,

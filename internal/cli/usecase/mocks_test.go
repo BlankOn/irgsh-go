@@ -93,6 +93,7 @@ type mockChiefAPI struct {
 	repoInfoErr     error
 	importSubmitted domain.ImportSubmission
 	retryResp       domain.RetryResponse
+	retriedArch     string
 	cancelResp      domain.CancelResponse
 	cancelErr       error
 	retryErr        error
@@ -138,7 +139,8 @@ func (m *mockChiefAPI) GetISOStatus(_ context.Context, _ string) (domain.ISOStat
 	return m.isoStatus, m.isoStatusErr
 }
 
-func (m *mockChiefAPI) Retry(_ context.Context, _ string) (domain.RetryResponse, error) {
+func (m *mockChiefAPI) Retry(_ context.Context, _, arch string) (domain.RetryResponse, error) {
+	m.retriedArch = arch
 	return m.retryResp, m.retryErr
 }
 

@@ -133,6 +133,13 @@ Inspect the log of a package build pipeline,
 irgsh-cli package log 2019-04-01-174135_1ddbb9fe-0517-4cb0-9096-640f17532cf9
 ```
 
+A distribution can build several architectures. Each gets its own pipeline ID, and `package status` lists all of them. Use `--arch` to build only some, or to build one again. Packages shared by every architecture (`Architecture: all`) come from the amd64 build, so `--arch arm64` alone does not publish them:
+
+```
+irgsh-cli package --arch arm64 ...
+irgsh-cli retry --arch arm64 2019-04-01-174135_1ddbb9fe-0517-4cb0-9096-640f17532cf9
+```
+
 Running `irgsh-cli package status` and `irgsh-cli package log` without argument will reference the latest submitted package build pipeline ID.
 
 A submission that is interrupted or fails can leave its working files in `~/.irgsh/tmp`. Remove them with:

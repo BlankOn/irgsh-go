@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/blankon/irgsh-go/internal/chief/domain"
-	"github.com/blankon/irgsh-go/internal/config"
 	"github.com/blankon/irgsh-go/internal/monitoring"
 	"github.com/blankon/irgsh-go/internal/storage"
 )
@@ -93,6 +92,7 @@ type JobView struct {
 	TimeFormatted   string
 	TimeRelative    string
 	DistComponent   string
+	Arch            string
 	PackageName     string
 	PackageVersion  string
 	Maintainer      string
@@ -309,7 +309,7 @@ func (d *DashboardService) buildJobViews(online onlineDists) []JobView {
 	for _, job := range jobs {
 		view := buildJobView(job, jakartaLoc)
 		if online != nil && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
-			needed := packageWorkers(config.DefaultArch)
+			needed := packageWorkers(jobArch(job))
 			if job.BuildState == "SUCCESS" {
 				needed = importWorkers
 			}
@@ -376,6 +376,8 @@ func buildJobView(job *storage.JobInfo, loc *time.Location) JobView {
 			statusText = "FAILED (build)"
 		} else if job.RepoState == "FAILURE" {
 			statusText = "FAILED (repo)"
+		} else if job.BuildState == "" && job.RepoState == "" {
+			statusText = "FAILED (not queued)"
 		}
 	case "PENDING":
 		if time.Since(job.SubmittedAt) > 24*time.Hour {
@@ -433,6 +435,7 @@ func buildJobView(job *storage.JobInfo, loc *time.Location) JobView {
 		TimeFormatted:   jakartaTime.Format("2006-01-02 15:04:05 MST"),
 		TimeRelative:    formatRelativeTime(job.SubmittedAt),
 		DistComponent:   joinDistComponent(job.Dist, job.Component),
+		Arch:            jobArch(job),
 		PackageName:     job.PackageName,
 		PackageVersion:  job.PackageVersion,
 		Maintainer:      job.Maintainer,

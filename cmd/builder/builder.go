@@ -80,6 +80,7 @@ func Build(payload string) (next string, err error) {
 		PackageVersion: raw["packageVersion"].(string),
 		Maintainer:     raw["maintainer"].(string),
 		Dist:           irgshConfig.Builder.DistCodename,
+		Arch:           runtime.GOARCH,
 		IsExperimental: raw["isExperimental"].(bool),
 	}
 	if component, ok := raw["component"].(string); ok {
@@ -279,6 +280,10 @@ func BuildPackage(ctx context.Context, payload string) (next string, err error) 
 	cmdStr = "docker run -v " + irgshConfig.Builder.Workdir + "/artifacts/" + raw["taskUUID"].(string)
 	cmdStr += ":/tmp/build --privileged=true --user 0:0"
 	cmdStr += " -e BUILD_ATTEMPTS=" + strconv.Itoa(irgshConfig.Builder.Attempts())
+	archOnly, _ := raw["archOnly"].(bool)
+	if archOnly {
+		cmdStr += " -e ARCH_ONLY=1"
+	}
 	cmdStr += " --cidfile " + cidPath
 	cmdStr += " -i pbocker bash -c /build.sh"
 	fmt.Println(cmdStr)
@@ -291,6 +296,13 @@ func BuildPackage(ctx context.Context, payload string) (next string, err error) 
 	if err != nil {
 		log.Println(err.Error())
 		return
+	}
+
+	if archOnly {
+		if err = removeSharedPackages(buildPath); err != nil {
+			log.Printf("error: %v\n", err)
+			return
+		}
 	}
 
 	// Check if .deb files were created
@@ -322,6 +334,19 @@ func BuildPackage(ctx context.Context, payload string) (next string, err error) 
 
 	next = payload
 	return
+}
+
+func removeSharedPackages(dir string) error {
+	files, err := filepath.Glob(filepath.Join(dir, "*_all.deb"))
+	if err != nil {
+		return err
+	}
+	for _, file := range files {
+		if err := os.Remove(file); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // removeBuildContainer removes the container named by a cid file, and the file

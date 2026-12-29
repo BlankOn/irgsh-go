@@ -35,8 +35,8 @@ of trusting routing alone.
 A builder also serves one architecture, the one its binary was built for. amd64
 builds stay on `irgsh-<dist_codename>`; any other architecture uses
 `irgsh-<dist_codename>-<arch>`. Repo and ISO tasks always use the distribution
-queue. Chief assigns the architecture, currently always amd64, and a payload or
-heartbeat without one means amd64.
+queue. Chief assigns the architecture, and a payload or heartbeat without one
+means amd64.
 Chief queues a package, retry, import, or ISO task only when the heartbeat
 registry shows an online worker of each needed type for that distribution, and
 otherwise rejects it with the missing worker. The dashboard marks a queued job
@@ -90,6 +90,16 @@ builds in an owned workspace and uploads the artifact bundle to chief. Only a
 successful, complete build advances the pipeline. Chief then sends a `repo` task
 to the same distribution queue. Repo downloads the bundle, injects it with
 reprepro, exports the archive, and uploads its log.
+
+Chief creates one job per architecture: those the repo worker advertises from
+`build_architectures`, that the signed `.dsc` supports, and that the maintainer
+selected with `--arch`. The jobs share a submission ID, and each has its own
+pipeline ID, log, state, retry, and cancellation. The first job keeps the
+submission's pipeline ID. The `Architecture: all` packages are built only by the
+first configured architecture the package supports, amd64 before any other, even
+when `--arch` leaves it out, so two builds never publish differing copies. The
+first job needs an online builder or the submission is rejected. Another one without
+a builder is recorded as failed and can be retried, so it never blocks the first.
 
 A repo task publishes one architecture and rejects an artifact built for another.
 A forced or experimental publication removes only that architecture's packages,

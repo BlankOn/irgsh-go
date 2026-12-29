@@ -138,6 +138,7 @@ func Repo(payload string) (err error) {
 		PackageVersion: packageVersion,
 		Maintainer:     maintainer,
 		Dist:           irgshConfig.Repo.DistCodename,
+		Arch:           jobArch(raw),
 		Component:      component,
 		IsExperimental: isExperimental,
 	}

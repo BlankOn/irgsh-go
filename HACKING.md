@@ -68,9 +68,10 @@ make repo
 network exposure and container lifetime are acceptable in the development
 environment.
 
-Chief currently queues amd64 builds only, so a package submission needs an amd64
-builder. A builder run on an arm64 machine waits on the arm64 queue and is not
-given those jobs.
+A submission is built for each architecture in the repo worker's
+`build_architectures`, which defaults to amd64. A builder serves the architecture
+of the machine it runs on, so on an arm64 machine set `build_architectures: 'arm64'`
+or run an amd64 builder elsewhere.
 
 Submit test packages only to this isolated stack. Use test maintainers, keys,
 repositories, and artifacts. Do not point development commands at a production

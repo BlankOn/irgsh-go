@@ -2,6 +2,7 @@ package main
 
 import (
 	"fmt"
+	"log"
 	"os"
 	"path/filepath"
 	"slices"
@@ -171,4 +172,28 @@ func replacedArchitectures(debs []importedDeb, source string, published []string
 		return published
 	}
 	return replaced
+}
+
+func buildArchitectures() string {
+	configured := strings.Fields(irgshConfig.Repo.BuildArchitectures)
+	if len(configured) == 0 {
+		configured = []string{config.DefaultArch}
+	}
+	archs, err := archiveArchitectures(irgshConfig.Repo.DistCodename)
+	if err != nil {
+		log.Printf("Could not check build_architectures against the archive: %v\n", err)
+		return strings.Join(configured, " ")
+	}
+	var published []string
+	for _, arch := range configured {
+		if slices.Contains(archs.full, arch) {
+			published = append(published, arch)
+		} else {
+			log.Printf("Ignoring %q in build_architectures: this repo instance does not publish it\n", arch)
+		}
+	}
+	if len(published) == 0 {
+		return config.DefaultArch
+	}
+	return strings.Join(published, " ")
 }

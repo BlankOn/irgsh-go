@@ -620,6 +620,7 @@
                     <tr>
                         <th>Timestamp</th>
                         <th>Dist</th>
+                        <th>Arch</th>
                         <th>Package</th>
                         <th>Version</th>
                         <th>Maintainer</th>
@@ -633,6 +634,7 @@
                     <tr data-status="{{.FilterStatus}}">
                         <td>{{.TimeFormatted}}<br><span class="metric">({{.TimeRelative}})</span></td>
                         <td>{{.DistComponent}}</td>
+                        <td>{{.Arch}}</td>
                         <td>{{.PackageName}}{{if .IsExperimental}} <span style="color: #ff9800; font-weight: bold;">[experimental]</span>{{end}}{{if .RepoLinks}}<br><span class="metric">{{range $i, $l := .RepoLinks}}{{if $i}}, {{end}}<a href="{{$l.URL}}" target="_blank">{{$l.Label}}</a>{{end}}</span>{{end}}</td>
                         <td>{{.PackageVersion}}</td>
                         <td>{{.Maintainer}}</td>

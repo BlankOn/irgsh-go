@@ -51,6 +51,9 @@ repo:
   # Imports add packages for these architectures. Any other architecture in
   # conf/distributions only has its already published packages refreshed.
   dist_supported_architectures: 'amd64 source'
+  # Architectures each package submission is built for, one job per architecture.
+  # Every one needs an online builder of that architecture. Defaults to amd64.
+  build_architectures: 'amd64'
   dist_version: '12.0'
   dist_version_desc: 'BlankOn Linux 12.0 Verbeek'
   dist_signing_key: '54495BCCA444849BD55A84ED5115CB575CE255A8'

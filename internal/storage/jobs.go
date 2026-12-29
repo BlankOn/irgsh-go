@@ -24,6 +24,9 @@ type JobInfo struct {
 	SourceURL      string    `json:"source_url"`     // Git repository URL for source
 	PackageBranch  string    `json:"package_branch"` // Branch name for package
 	SourceBranch   string    `json:"source_branch"`  // Branch name for source
+	Arch           string    `json:"arch"`
+	SubmissionID   string    `json:"submission_id"`
+	ForceVersion   bool      `json:"force_version"`
 }
 
 // JobStore handles job persistence in SQLite
@@ -43,14 +46,33 @@ func NewJobStore(db *DB, maxJobs int) *JobStore {
 	}
 }
 
+const selectJobs = `
+		SELECT task_uuid, dist, package_name, package_version, maintainer, component,
+			   is_experimental, submitted_at, state, current_stage, build_state,
+			   repo_state, package_url, source_url, package_branch, source_branch,
+			   arch, submission_id, force_version
+		FROM jobs`
+
+func scanJob(row interface{ Scan(...interface{}) error }) (*JobInfo, error) {
+	var job JobInfo
+	err := row.Scan(
+		&job.TaskUUID, &job.Dist, &job.PackageName, &job.PackageVersion, &job.Maintainer, &job.Component,
+		&job.IsExperimental, &job.SubmittedAt, &job.State, &job.CurrentStage, &job.BuildState,
+		&job.RepoState, &job.PackageURL, &job.SourceURL, &job.PackageBranch, &job.SourceBranch,
+		&job.Arch, &job.SubmissionID, &job.ForceVersion,
+	)
+	return &job, err
+}
+
 // RecordJob stores job metadata in SQLite
 func (s *JobStore) RecordJob(job JobInfo) error {
 	query := `
 		INSERT INTO jobs (
 			task_uuid, dist, package_name, package_version, maintainer, component,
 			is_experimental, submitted_at, state, current_stage, build_state,
-			repo_state, package_url, source_url, package_branch, source_branch
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			repo_state, package_url, source_url, package_branch, source_branch,
+			arch, submission_id, force_version
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(task_uuid) DO UPDATE SET
 			dist = excluded.dist,
 			package_name = excluded.package_name,
@@ -66,6 +88,9 @@ func (s *JobStore) RecordJob(job JobInfo) error {
 			source_url = excluded.source_url,
 			package_branch = excluded.package_branch,
 			source_branch = excluded.source_branch,
+			arch = excluded.arch,
+			submission_id = excluded.submission_id,
+			force_version = excluded.force_version,
 			updated_at = CURRENT_TIMESTAMP
 	`
 
@@ -73,6 +98,7 @@ func (s *JobStore) RecordJob(job JobInfo) error {
 		job.TaskUUID, job.Dist, job.PackageName, job.PackageVersion, job.Maintainer, job.Component,
 		job.IsExperimental, job.SubmittedAt, job.State, job.CurrentStage, job.BuildState,
 		job.RepoState, job.PackageURL, job.SourceURL, job.PackageBranch, job.SourceBranch,
+		job.Arch, job.SubmissionID, job.ForceVersion,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to record job: %w", err)
@@ -89,20 +115,11 @@ func (s *JobStore) RecordJob(job JobInfo) error {
 
 // GetJob retrieves a job by UUID
 func (s *JobStore) GetJob(taskUUID string) (*JobInfo, error) {
-	query := `
-		SELECT task_uuid, dist, package_name, package_version, maintainer, component,
-			   is_experimental, submitted_at, state, current_stage, build_state,
-			   repo_state, package_url, source_url, package_branch, source_branch
-		FROM jobs
+	query := selectJobs + `
 		WHERE task_uuid = ?
 	`
 
-	var job JobInfo
-	err := s.db.QueryRow(query, taskUUID).Scan(
-		&job.TaskUUID, &job.Dist, &job.PackageName, &job.PackageVersion, &job.Maintainer, &job.Component,
-		&job.IsExperimental, &job.SubmittedAt, &job.State, &job.CurrentStage, &job.BuildState,
-		&job.RepoState, &job.PackageURL, &job.SourceURL, &job.PackageBranch, &job.SourceBranch,
-	)
+	job, err := scanJob(s.db.QueryRow(query, taskUUID))
 	if err == sql.ErrNoRows {
 		return nil, fmt.Errorf("job not found: %s", taskUUID)
 	}
@@ -110,7 +127,7 @@ func (s *JobStore) GetJob(taskUUID string) (*JobInfo, error) {
 		return nil, fmt.Errorf("failed to get job: %w", err)
 	}
 
-	return &job, nil
+	return job, nil
 }
 
 // GetRecentJobs retrieves the N most recent jobs
@@ -119,16 +136,23 @@ func (s *JobStore) GetRecentJobs(limit int) ([]*JobInfo, error) {
 		limit = 10
 	}
 
-	query := `
-		SELECT task_uuid, dist, package_name, package_version, maintainer, component,
-			   is_experimental, submitted_at, state, current_stage, build_state,
-			   repo_state, package_url, source_url, package_branch, source_branch
-		FROM jobs
+	query := selectJobs + `
 		ORDER BY submitted_at DESC
 		LIMIT ?
 	`
 
-	rows, err := s.db.Query(query, limit)
+	return s.listJobs(query, limit)
+}
+
+func (s *JobStore) GetSubmissionJobs(submissionID string) ([]*JobInfo, error) {
+	return s.listJobs(selectJobs+`
+		WHERE submission_id = ? OR task_uuid = ?
+		ORDER BY submitted_at, id
+	`, submissionID, submissionID)
+}
+
+func (s *JobStore) listJobs(query string, args ...interface{}) ([]*JobInfo, error) {
+	rows, err := s.db.Query(query, args...)
 	if err != nil {
 		return nil, fmt.Errorf("failed to list jobs: %w", err)
 	}
@@ -136,16 +160,11 @@ func (s *JobStore) GetRecentJobs(limit int) ([]*JobInfo, error) {
 
 	var jobs []*JobInfo
 	for rows.Next() {
-		var job JobInfo
-		err := rows.Scan(
-			&job.TaskUUID, &job.Dist, &job.PackageName, &job.PackageVersion, &job.Maintainer, &job.Component,
-			&job.IsExperimental, &job.SubmittedAt, &job.State, &job.CurrentStage, &job.BuildState,
-			&job.RepoState, &job.PackageURL, &job.SourceURL, &job.PackageBranch, &job.SourceBranch,
-		)
+		job, err := scanJob(rows)
 		if err != nil {
 			return nil, fmt.Errorf("failed to scan job: %w", err)
 		}
-		jobs = append(jobs, &job)
+		jobs = append(jobs, job)
 	}
 
 	if err := rows.Err(); err != nil {

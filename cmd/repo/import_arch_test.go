@@ -235,3 +235,20 @@ func TestSplitArchitectures(t *testing.T) {
 	_, err = splitArchitectures("i386 source", "amd64 source")
 	assert.Error(t, err)
 }
+
+func TestBuildArchitectures(t *testing.T) {
+	previous := irgshConfig
+	defer func() { irgshConfig = previous }()
+	irgshConfig.Repo = config.RepoConfig{Workdir: t.TempDir(), DistCodename: "verbeek", DistSupportedArchitectures: "amd64 arm64 source"}
+	conf := filepath.Join(irgshConfig.Repo.Workdir, "verbeek", "conf")
+	require.NoError(t, os.MkdirAll(conf, 0755))
+	require.NoError(t, os.WriteFile(filepath.Join(conf, "distributions"),
+		[]byte("Codename: verbeek\nArchitectures: amd64 arm64 i386 source\n"), 0644))
+
+	for configured, want := range map[string]string{
+		"": "amd64", "amd64 arm64": "amd64 arm64", "arm64": "arm64", "amd64 i386": "amd64", "riscv64": "amd64",
+	} {
+		irgshConfig.Repo.BuildArchitectures = configured
+		assert.Equal(t, want, buildArchitectures(), configured)
+	}
+}
