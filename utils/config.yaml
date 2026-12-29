@@ -48,6 +48,8 @@ repo:
   # - chief and the matching builder route tasks there.
   dist_codename: 'verbeek'
   dist_components: 'main restricted extras restricted-firmware'
+  # Imports add packages for these architectures. Any other architecture in
+  # conf/distributions only has its already published packages refreshed.
   dist_supported_architectures: 'amd64 source'
   dist_version: '12.0'
   dist_version_desc: 'BlankOn Linux 12.0 Verbeek'

@@ -213,29 +213,19 @@ func (u *CLIUsecase) planImport(ctx context.Context, params domain.ImportParams,
 		return nil, err
 	}
 
+	primary, others := importArchitectures(info.DistArchitectures)
 	checkParams := ImportCheckParams{
 		SourceURL:       params.SourceURL,
 		SourceDist:      params.SourceDist,
 		SourceComponent: sourceComponent,
 		PackageNames:    params.PackageNames,
 		TargetSources:   targets,
+		Arch:            primary,
 	}
 
 	fmt.Println("Checking the packages against " + targetDesc + " ...")
 
-	sandbox, err := u.newImportSandbox(checkParams)
-	if err != nil {
-		return nil, err
-	}
-	defer sandbox.close()
-
-	targetView, err := u.newTargetView(checkParams)
-	if err != nil {
-		return nil, err
-	}
-	defer targetView.close()
-
-	plan, err := u.resolveImport(sandbox, targetView, params.PackageNames)
+	plan, err := u.planArchitecture(checkParams)
 	if err != nil {
 		return nil, err
 	}
@@ -248,6 +238,12 @@ func (u *CLIUsecase) planImport(ctx context.Context, params domain.ImportParams,
 	}
 
 	pulled := plan.Set.pulled()
+	for _, arch := range others {
+		checkParams.Arch = arch
+		checkParams.PackageNames = plan.Set.representatives(params.PackageNames)
+		u.reportArchitecture(checkParams, params.IgnoreDependencies)
+	}
+
 	if len(pulled) == 0 {
 		fmt.Println("Dependency check passed.")
 		return params.PackageNames, nil

@@ -315,6 +315,7 @@ func (s *importSandbox) sizeOf(binaries []string) int64 {
 type targetView struct {
 	u    *CLIUsecase
 	root string
+	arch string
 }
 
 func (u *CLIUsecase) newTargetView(params ImportCheckParams) (*targetView, error) {
@@ -323,7 +324,7 @@ func (u *CLIUsecase) newTargetView(params ImportCheckParams) (*targetView, error
 		return nil, fmt.Errorf("failed to create the target directory: %w", err)
 	}
 
-	view := &targetView{u: u, root: root}
+	view := &targetView{u: u, root: root, arch: params.Arch}
 	for _, dir := range []string{
 		filepath.Join(root, "state", "lists", "partial"),
 		filepath.Join(root, "cache", "archives", "partial"),
@@ -348,7 +349,7 @@ func (u *CLIUsecase) newTargetView(params ImportCheckParams) (*targetView, error
 		view.close()
 		return nil, fmt.Errorf("failed to write the target preferences: %w", writeErr)
 	}
-	if runErr := u.shell.Run(fmt.Sprintf("apt-get %s update", sandboxAptOpts(root))); runErr != nil {
+	if runErr := u.shell.Run(fmt.Sprintf("apt-get %s update", sandboxAptOpts(root, params.Arch))); runErr != nil {
 		view.close()
 		return nil, fmt.Errorf("failed to read the target package indices: %w", runErr)
 	}
@@ -366,7 +367,7 @@ func (t *targetView) close() {
 func (t *targetView) version(pkg string) (string, bool) {
 	out, err := t.u.shell.Output(fmt.Sprintf(
 		"apt-cache %s --no-all-versions show %s | %s",
-		sandboxAptOpts(t.root), sq(pkg), firstFieldAwk("Version")))
+		sandboxAptOpts(t.root, t.arch), sq(pkg), firstFieldAwk("Version")))
 	if err != nil {
 		return "", false
 	}

@@ -5,9 +5,11 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/blankon/irgsh-go/internal/cli/domain"
+	"github.com/blankon/irgsh-go/internal/config"
 )
 
 var (
@@ -34,6 +36,7 @@ type ImportCheckParams struct {
 	// TargetSources are the sources.list entries of the repository the
 	// packages are going into.
 	TargetSources []string
+	Arch          string
 }
 
 // ImportDependencyError reports packages that cannot be installed on top of
@@ -142,7 +145,7 @@ Pin-Priority: 990
 }
 
 func (s *importSandbox) opts() string {
-	return sandboxAptOpts(s.root)
+	return sandboxAptOpts(s.root, s.params.Arch)
 }
 
 // installable reports whether one package resolves on top of the target
@@ -160,8 +163,10 @@ func (s *importSandbox) installable(pkg string) (string, bool) {
 
 // sandboxAptOpts isolates apt inside a check directory. Nothing outside it is
 // read except the system's trusted keyrings, which only affect verification.
-func sandboxAptOpts(root string) string {
+func sandboxAptOpts(root, arch string) string {
 	opts := []string{
+		"-o APT::Architecture=" + sq(arch),
+		"-o APT::Architectures=" + sq(arch),
 		"-o Dir::Etc::sourcelist=" + sq(filepath.Join(root, "sources.list")),
 		"-o Dir::Etc::sourceparts=" + sq(filepath.Join(root, "sources.list.d")),
 		"-o Dir::Etc::preferences=" + sq(filepath.Join(root, "preferences")),
@@ -210,4 +215,140 @@ func quoteAll(values []string) []string {
 // shellHas reports whether a command is available on this machine.
 func (u *CLIUsecase) shellHas(command string) bool {
 	return u.shell.Run("command -v "+sq(command)+" >/dev/null 2>&1") == nil
+}
+
+func importArchitectures(advertised string) (primary string, others []string) {
+	archs := strings.Fields(advertised)
+	if len(archs) == 0 {
+		return config.DefaultArch, nil
+	}
+	primary = archs[0]
+	if slices.Contains(archs, config.DefaultArch) {
+		primary = config.DefaultArch
+	}
+	for _, arch := range archs {
+		if arch != primary {
+			others = append(others, arch)
+		}
+	}
+	return primary, others
+}
+
+func (u *CLIUsecase) planArchitecture(params ImportCheckParams) (*importPlan, error) {
+	sandbox, err := u.newImportSandbox(params)
+	if err != nil {
+		return nil, err
+	}
+	defer sandbox.close()
+
+	targets, err := u.newTargetView(params)
+	if err != nil {
+		return nil, err
+	}
+	defer targets.close()
+
+	return u.resolveImport(sandbox, targets, params.PackageNames)
+}
+
+func (u *CLIUsecase) reportArchitecture(params ImportCheckParams, ignoreDependencies bool) {
+	unavailable, plan, err := u.checkArchitecture(params)
+	if len(unavailable) > 0 {
+		fmt.Printf("Not available for %s, which keeps the packages it already has: %s\n",
+			params.Arch, strings.Join(unavailable, ", "))
+	}
+	switch {
+	case err != nil:
+		fmt.Printf("Skipping the %s dependency check: %v\n", params.Arch, err)
+		fmt.Println("The repo worker will still check before injecting.")
+		return
+	case plan == nil:
+		return
+	case plan.Resolvable() && len(plan.Set.pulled()) == 0:
+		fmt.Printf("Dependency check passed for %s.\n", params.Arch)
+		return
+	}
+
+	if len(plan.Blockers) > 0 {
+		fmt.Print(renderBlockers(plan.Blockers))
+	}
+	if plan.Output != "" {
+		fmt.Println(strings.TrimSpace(plan.Output))
+	}
+	if pulled := plan.Set.pulled(); len(pulled) > 0 {
+		names := make([]string, 0, len(pulled))
+		for _, pkg := range pulled {
+			names = append(names, pkg.Name)
+		}
+		fmt.Printf("%s also needs these source packages, which this import does not include: %s\n",
+			params.Arch, strings.Join(names, ", "))
+	}
+	if ignoreDependencies {
+		fmt.Printf("Warning: the packages are not installable on %s, importing them anyway (--ignore-dependencies)\n", params.Arch)
+		return
+	}
+	fmt.Printf("Warning: the packages are not installable on %s, so it will keep the packages it already has\n", params.Arch)
+}
+
+func (u *CLIUsecase) checkArchitecture(params ImportCheckParams) (unavailable []string, plan *importPlan, err error) {
+	sandbox, err := u.newImportSandbox(params)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer sandbox.close()
+
+	var available []string
+	for _, name := range params.PackageNames {
+		pkg, err := sandbox.sourceOf(name)
+		if err != nil {
+			return nil, nil, err
+		}
+		if sandbox.publishes(name, pkg) {
+			available = append(available, name)
+		} else {
+			unavailable = append(unavailable, name)
+		}
+	}
+	if len(available) == 0 {
+		return unavailable, nil, nil
+	}
+
+	targets, err := u.newTargetView(params)
+	if err != nil {
+		return unavailable, nil, err
+	}
+	defer targets.close()
+
+	plan, err = u.resolveImport(sandbox, targets, available)
+	return unavailable, plan, err
+}
+
+func (s *importSandbox) publishes(name string, pkg *sourcePackage) bool {
+	out, err := s.u.shell.Output(fmt.Sprintf(
+		`apt-cache %s show %s | awk '/^(Package|Source|Version|Architecture):/ {print} /^$/ {print}'`, s.opts(), sq(name)))
+	if err != nil {
+		return false
+	}
+	for _, paragraph := range strings.Split(out, "\n\n") {
+		fields := map[string]string{}
+		for _, line := range strings.Split(paragraph, "\n") {
+			if key, value, ok := strings.Cut(line, ":"); ok {
+				fields[key] = strings.TrimSpace(value)
+			}
+		}
+		if fields["Package"] != name {
+			continue
+		}
+		source, version := name, fields["Version"]
+		if field := fields["Source"]; field != "" {
+			var built string
+			source, built, _ = strings.Cut(field, " ")
+			if built = strings.Trim(built, "() "); built != "" {
+				version = built
+			}
+		}
+		if source == pkg.Name && version == pkg.Version {
+			return true
+		}
+	}
+	return false
 }

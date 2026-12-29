@@ -27,9 +27,10 @@ type ImportSubmission struct {
 // RepoInfo describes the repository an import is published to.
 // The JSON tags must stay in sync with internal/chief/domain/submission.go.
 type RepoInfo struct {
-	PublicURL      string `json:"publicUrl"`
-	DistCodename   string `json:"distCodename"`
-	DistComponents string `json:"distComponents"`
+	PublicURL         string `json:"publicUrl"`
+	DistCodename      string `json:"distCodename"`
+	DistComponents    string `json:"distComponents"`
+	DistArchitectures string `json:"distArchitectures"`
 }
 
 // ImportStatus is the chief response for an import pipeline.

@@ -125,9 +125,18 @@ live upstream. Reprepro has already merged upstream content into the published
 archive; consulting upstream again could make an import appear installable by
 using packages that users cannot obtain from the target archive.
 
+An import covers every architecture of the target archive. Architectures listed
+in `dist_supported_architectures` receive every binary; others, such as an i386
+library subset, only have already published binaries refreshed and are checked as
+a foreign architecture next to amd64. Binaries must come from the downloaded
+source version. A failure on amd64 fails the import. Any other architecture that
+is not built yet or not installable keeps its packages while the rest proceeds.
+The CLI reports this per architecture before submission.
+
 An import represents an exact maintainer choice. Before injection, the worker
 removes existing source and binary versions that differ, whether older or newer,
-then injects the downloaded version. An identical version is normally left in
+then injects the downloaded version. It removes architecture-specific packages
+only for architectures the import carries. An identical version is normally left in
 place unless `--force-version` requests reinjection.
 
 ### ISO pipeline

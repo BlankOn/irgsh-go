@@ -141,12 +141,17 @@ func (s *ChiefUsecase) RepoInfo(dist string) domain.RepoInfo {
 	if err != nil {
 		return domain.RepoInfo{}
 	}
+	return repoInfoFor(instances, dist)
+}
+
+func repoInfoFor(instances []*monitoring.InstanceInfo, dist string) domain.RepoInfo {
 	for _, inst := range instances {
 		if inst.Dist == dist {
 			return domain.RepoInfo{
-				PublicURL:      inst.PublicURL,
-				DistCodename:   inst.Dist,
-				DistComponents: inst.DistComponents,
+				PublicURL:         inst.PublicURL,
+				DistCodename:      inst.Dist,
+				DistComponents:    inst.DistComponents,
+				DistArchitectures: inst.DistArchitectures,
 			}
 		}
 	}

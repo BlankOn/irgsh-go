@@ -32,8 +32,9 @@ type InstanceInfo struct {
 	// PublicURL and DistComponents are only meaningful for repo instances,
 	// so chief can answer "where is dist X published" without holding its
 	// own repo config (chief itself is distribution-agnostic).
-	PublicURL      string `json:"public_url,omitempty"`
-	DistComponents string `json:"dist_components,omitempty"`
+	PublicURL         string `json:"public_url,omitempty"`
+	DistComponents    string `json:"dist_components,omitempty"`
+	DistArchitectures string `json:"dist_architectures,omitempty"`
 
 	// Timing
 	StartTime     time.Time `json:"start_time"`     // When instance started
@@ -60,8 +61,9 @@ type InstanceInfo struct {
 // RepoHeartbeatInfo carries repo-only publishing details along with a repo
 // instance's heartbeat. Zero value for builder/iso instances.
 type RepoHeartbeatInfo struct {
-	PublicURL      string
-	DistComponents string
+	PublicURL         string
+	DistComponents    string
+	DistArchitectures string
 }
 
 // HeartbeatRequest is sent by workers to Chief

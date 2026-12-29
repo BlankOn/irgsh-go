@@ -94,9 +94,10 @@ func (s *ImportSubmission) Normalize() {
 // RepoInfo describes the repository packages are published to, so that a
 // client can check an import against the real target.
 type RepoInfo struct {
-	PublicURL      string `json:"publicUrl"`
-	DistCodename   string `json:"distCodename"`
-	DistComponents string `json:"distComponents"`
+	PublicURL         string `json:"publicUrl"`
+	DistCodename      string `json:"distCodename"`
+	DistComponents    string `json:"distComponents"`
+	DistArchitectures string `json:"distArchitectures"`
 }
 
 // ISOSubmission represents an ISO build request.

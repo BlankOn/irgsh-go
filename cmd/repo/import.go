@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
@@ -161,7 +162,16 @@ func Import(payload string) (err error) {
 		submission.SourceURL, submission.SourceDist, submission.SourceComponent,
 		irgshConfig.Repo.DistCodename+experimentalSuffix(submission.IsExperimental), submission.Component))
 
-	apt := newAptSandbox(ctx, workdir, submission)
+	archs, err := archiveArchitectures(irgshConfig.Repo.DistCodename + experimentalSuffix(submission.IsExperimental))
+	if err != nil {
+		return fail("Failed to determine the architectures to import", err)
+	}
+	systemutil.WriteLog(logPath, "##### Architectures: "+strings.Join(archs.full, ", "))
+	if len(archs.partial) > 0 {
+		systemutil.WriteLog(logPath, "##### Only refreshing packages already published for: "+strings.Join(archs.partial, ", "))
+	}
+
+	apt := newAptSandbox(ctx, workdir, submission, archs)
 	if err = apt.prepare(logPath); err != nil {
 		return fail("Failed to prepare the source repository", err)
 	}
@@ -182,33 +192,58 @@ func Import(payload string) (err error) {
 		if binErr != nil {
 			return fail("Failed to list the binaries of "+source, binErr)
 		}
-		if err = apt.fetchBinaries(logPath, binaries); err != nil {
+		if err = apt.fetchBinaries(logPath, source, binaries); err != nil {
 			return fail("Failed to fetch binaries of "+source, err)
 		}
 	}
 
-	debFiles, err := filepath.Glob(filepath.Join(apt.downloads, "*.deb"))
+	debs, err := readImportedDebs(apt.downloads)
 	if err != nil {
 		return fail("Failed to list the downloaded packages", err)
 	}
-	if len(debFiles) == 0 {
-		return fail("Nothing was downloaded", fmt.Errorf("no binary packages were downloaded from %s", submission.SourceURL))
+	if len(debs) == 0 {
+		err = fmt.Errorf("no binary packages were downloaded from %s", submission.SourceURL)
+		return fail("Nothing was downloaded", err)
 	}
 
 	// Check the packages against the repository they are going into before
 	// they go into it.
-	if depErr := checkDependencies(ctx, logPath, workdir, submission, debFiles); depErr != nil {
-		systemutil.WriteLog(logPath, "##### The imported packages cannot be installed on top of "+
+	for _, arch := range archs.all() {
+		checked := debsOfArch(debs, arch)
+		if arch == archs.primary {
+			checked = debsOfArch(debs, arch, "all")
+		}
+		if len(checked) == 0 {
+			continue
+		}
+		depErr := checkDependencies(ctx, logPath, workdir, submission, archs, arch, debs, checked)
+		if depErr == nil {
+			systemutil.WriteLog(logPath, "##### Dependency check passed: the imported "+arch+" packages are installable")
+			continue
+		}
+		if job.Requested() {
+			err = depErr
+			return fail("The dependency check", depErr)
+		}
+		systemutil.WriteLog(logPath, "##### The imported "+arch+" packages cannot be installed on top of "+
 			irgshConfig.Repo.DistCodename+experimentalSuffix(submission.IsExperimental)+
 			" and its upstream distribution. See the unmet dependencies above.")
-		if !submission.IgnoreDependencies {
-			systemutil.WriteLog(logPath, "##### Import it anyway with: irgsh-cli import --ignore-dependencies ...")
-			err = depErr
-			return fail("The imported packages have unmet dependencies", depErr)
+		if submission.IgnoreDependencies {
+			systemutil.WriteLog(logPath, "##### Importing anyway (--ignore-dependencies)")
+			continue
 		}
-		systemutil.WriteLog(logPath, "##### Importing anyway (--ignore-dependencies)")
-	} else {
-		systemutil.WriteLog(logPath, "##### Dependency check passed: the imported packages are installable")
+		if arch != archs.primary {
+			kept, dropErr := withoutArch(debs, arch)
+			if dropErr == nil {
+				debs = kept
+				systemutil.WriteLog(logPath, "##### SKIPPED: "+arch+" keeps the packages it already has; "+
+					"the other architectures are imported")
+				continue
+			}
+		}
+		systemutil.WriteLog(logPath, "##### Import it anyway with: irgsh-cli import --ignore-dependencies ...")
+		err = depErr
+		return fail("The imported packages have unmet dependencies", depErr)
 	}
 
 	if submission.DryRun {
@@ -230,7 +265,7 @@ func Import(payload string) (err error) {
 		return err
 	}
 
-	if err = injectImportedFiles(logPath, workdir, submission, metadata); err != nil {
+	if err = injectImportedFiles(logPath, workdir, submission, metadata, archs, debs); err != nil {
 		return fail("Failed to inject the imported packages", err)
 	}
 
@@ -267,25 +302,33 @@ type aptSandbox struct {
 	root       string
 	downloads  string
 	submission importSubmission
+	archs      importArchitectures
 }
 
-func newAptSandbox(ctx context.Context, workdir string, submission importSubmission) *aptSandbox {
+func newAptSandbox(ctx context.Context, workdir string, submission importSubmission, archs importArchitectures) *aptSandbox {
 	return &aptSandbox{
 		ctx:        ctx,
 		root:       filepath.Join(workdir, "apt"),
 		downloads:  filepath.Join(workdir, "files"),
 		submission: submission,
+		archs:      archs,
 	}
 }
 
 // aptOpts points every apt directory at the sandbox.
 func (a *aptSandbox) aptOpts() string {
-	return aptOptsFor(a.root, a.submission.Insecure)
+	return a.archOpts(a.archs.primary)
+}
+
+func (a *aptSandbox) archOpts(arch string, foreign ...string) string {
+	return aptOptsFor(a.root, a.submission.Insecure, arch, foreign...)
 }
 
 // aptOptsFor points every apt directory at an isolated root.
-func aptOptsFor(root string, insecure bool) string {
+func aptOptsFor(root string, insecure bool, arch string, foreign ...string) string {
 	opts := []string{
+		"-o APT::Architecture=" + sq(arch),
+		"-o APT::Architectures=" + sq(strings.Join(append([]string{arch}, foreign...), ",")),
 		"-o Dir::Etc::sourcelist=" + sq(filepath.Join(root, "sources.list")),
 		"-o Dir::Etc::sourceparts=/dev/null",
 		"-o Dir::State=" + sq(filepath.Join(root, "state")),
@@ -481,7 +524,7 @@ func (a *aptSandbox) prepare(logPath string) error {
 
 	out, err := systemutil.CmdExecContext(
 		a.ctx,
-		fmt.Sprintf("apt-get %s update", a.aptOpts()),
+		fmt.Sprintf("apt-get %s -o APT::Update::Error-Mode=any update", a.archOpts(a.archs.primary, a.otherArchs()...)),
 		"Fetching the package indices of the source repository",
 		logPath,
 	)
@@ -492,6 +535,16 @@ func (a *aptSandbox) prepare(logPath string) error {
 		return err
 	}
 	return nil
+}
+
+func (a *aptSandbox) otherArchs() []string {
+	var others []string
+	for _, arch := range a.archs.all() {
+		if arch != a.archs.primary {
+			others = append(others, arch)
+		}
+	}
+	return others
 }
 
 // resolveSourcePackages maps each requested binary package to the source
@@ -617,29 +670,86 @@ func (a *aptSandbox) binariesOf(logPath, source string) ([]string, error) {
 	return binaries, nil
 }
 
-// fetchBinaries downloads the binaries that exist for this architecture.
-// A binary listed by the source package but not built for our architecture is
-// reported and skipped rather than failing the import.
-func (a *aptSandbox) fetchBinaries(logPath string, binaries []string) error {
-	var downloaded int
-	for _, binary := range binaries {
-		_, err := systemutil.CmdExecContext(
-			a.ctx,
-			fmt.Sprintf("cd %s && apt-get %s download %s", sq(a.downloads), a.aptOpts(), sq(binary)),
-			"Fetching the binary package "+binary,
-			logPath,
-		)
-		if err != nil {
-			systemutil.WriteLog(logPath, "##### SKIPPED: "+binary+
-				" is not available for this architecture in the source repository")
+func (a *aptSandbox) fetchBinaries(logPath, source string, binaries []string) error {
+	version, err := a.fetchedVersion(source)
+	if err != nil {
+		return err
+	}
+
+	fetched := map[string]bool{}
+	for _, arch := range append([]string{a.archs.primary}, a.otherArchs()...) {
+		wanted := binaries
+		if slices.Contains(a.archs.partial, arch) {
+			if wanted = a.publishedBinaries(source, arch); len(wanted) == 0 {
+				continue
+			}
+		}
+
+		index, showErr := systemutil.CmdExecContext(a.ctx,
+			fmt.Sprintf("apt-cache %s show %s", a.archOpts(arch), quoteAll(wanted)),
+			fmt.Sprintf("Listing the %s packages of %s", arch, source), "")
+		if a.ctx.Err() != nil {
+			return showErr
+		}
+		selected, outdated := selectBinaries(index, source, version, arch, wanted)
+		if outdated {
+			if arch == a.archs.primary {
+				return fmt.Errorf("%s %s is not built for %s yet in the source repository", source, version, arch)
+			}
+			systemutil.WriteLog(logPath, fmt.Sprintf("##### SKIPPED: %s %s is not built for %s yet in the source repository; "+
+				"%s keeps the packages it already has", source, version, arch, arch))
+		}
+
+		var targets []string
+		for _, binary := range selected {
+			if binary.arch == "all" && fetched[binary.name] {
+				continue
+			}
+			fetched[binary.name] = true
+			targets = append(targets, binary.name+"="+binary.version)
+		}
+		for _, name := range wanted {
+			if !outdated && !slices.ContainsFunc(selected, func(b availableBinary) bool { return b.name == name }) {
+				systemutil.WriteLog(logPath, "##### SKIPPED: "+name+" is not available for "+arch+" in the source repository")
+			}
+		}
+		if len(targets) == 0 {
 			continue
 		}
-		downloaded++
+		if _, err := systemutil.CmdExecContext(a.ctx,
+			fmt.Sprintf("cd %s && apt-get %s download %s", sq(a.downloads), a.archOpts(arch), quoteAll(targets)),
+			fmt.Sprintf("Fetching the %s packages of %s", arch, source), logPath); err != nil {
+			return err
+		}
 	}
-	if downloaded == 0 {
-		return fmt.Errorf("none of the binary packages (%s) could be downloaded", strings.Join(binaries, ", "))
+	if len(fetched) == 0 {
+		return fmt.Errorf("none of the binary packages (%s) is available", strings.Join(binaries, ", "))
 	}
 	return nil
+}
+
+func (a *aptSandbox) fetchedVersion(source string) (string, error) {
+	files, err := filepath.Glob(filepath.Join(a.downloads, "*.dsc"))
+	if err != nil {
+		return "", err
+	}
+	for _, file := range files {
+		name, version, err := dscIdentity(file)
+		if err != nil {
+			return "", err
+		}
+		if name == source {
+			return version, nil
+		}
+	}
+	return "", fmt.Errorf("the source package %s was not downloaded", source)
+}
+
+func (a *aptSandbox) publishedBinaries(source, arch string) []string {
+	dist := irgshConfig.Repo.DistCodename + experimentalSuffix(a.submission.IsExperimental)
+	return listedVersions(fmt.Sprintf("cd %s && reprepro -A %s -T deb --list-format '${package}\\n' listfilter %s %s",
+		sq(filepath.Join(irgshConfig.Repo.Workdir, dist)), sq(arch), sq(dist),
+		sq(fmt.Sprintf("$Source (== %s), Architecture (== %s)", source, arch))))
 }
 
 // injectImportedFiles hands the downloaded files to reprepro.
@@ -652,7 +762,7 @@ func (a *aptSandbox) fetchBinaries(logPath string, binaries []string) error {
 // reprepro is deliberately run without --nothingiserror: the exact version
 // our repository already carries is reported and skipped, which is a
 // successful no-op for an import rather than a failure.
-func injectImportedFiles(logPath, workdir string, submission importSubmission, metadata map[string]sourceMeta) error {
+func injectImportedFiles(logPath, workdir string, submission importSubmission, metadata map[string]sourceMeta, archs importArchitectures, debs []importedDeb) error {
 	downloads := filepath.Join(workdir, "files")
 	dist := irgshConfig.Repo.DistCodename + experimentalSuffix(submission.IsExperimental)
 	distDir := filepath.Join(irgshConfig.Repo.Workdir, dist)
@@ -670,17 +780,13 @@ func injectImportedFiles(logPath, workdir string, submission importSubmission, m
 	if err != nil {
 		return err
 	}
-	debFiles, err := filepath.Glob(filepath.Join(downloads, "*.deb"))
-	if err != nil {
-		return err
-	}
-	if len(dscFiles) == 0 && len(debFiles) == 0 {
+	if len(dscFiles) == 0 && len(debs) == 0 {
 		return fmt.Errorf("nothing was downloaded from the source repository")
 	}
-	systemutil.WriteLog(logPath, fmt.Sprintf("##### Downloaded %d source package(s) and %d binary package(s)",
-		len(dscFiles), len(debFiles)))
+	systemutil.WriteLog(logPath, fmt.Sprintf("##### Importing %d source package(s) and %d binary package(s)",
+		len(dscFiles), len(debs)))
 
-	if err := clearExistingVersions(logPath, dist, distDir, gnupgDir, dscFiles, debFiles, submission.ForceVersion); err != nil {
+	if err := clearExistingVersions(logPath, dist, distDir, gnupgDir, dscFiles, debs, archs.all(), submission.ForceVersion); err != nil {
 		return err
 	}
 
@@ -707,10 +813,10 @@ func injectImportedFiles(logPath, workdir string, submission importSubmission, m
 		}
 	}
 
-	for _, deb := range debFiles {
+	for _, deb := range debs {
 		cmdStr := fmt.Sprintf("mkdir -p %s && cd %s/ && %s reprepro -v -v -v %s --component %s includedeb %s %s",
-			sq(distDir), sq(distDir), gnupgDir, ignoreDistribution, submission.Component, dist, sq(deb))
-		if _, err := systemutil.CmdExec(cmdStr, "Injecting the binary package "+filepath.Base(deb), logPath); err != nil {
+			sq(distDir), sq(distDir), gnupgDir, ignoreDistribution, submission.Component, dist, sq(deb.path))
+		if _, err := systemutil.CmdExec(cmdStr, "Injecting the binary package "+filepath.Base(deb.path), logPath); err != nil {
 			return err
 		}
 	}
@@ -732,11 +838,8 @@ func sourceNameOf(dscPath string) string {
 // version is left alone - reprepro skips it as a no-op - unless force is set,
 // in which case it is removed and re-injected too.
 //
-// Sources go first: removesrc also drops every binary built from that source,
-// so the binaries of an imported source are usually gone by the time they are
-// looked at, and only a binary whose existing copy came from elsewhere is
-// removed on its own.
-func clearExistingVersions(logPath, dist, distDir, gnupgDir string, dscFiles, debFiles []string, force bool) error {
+// An architecture the import carries nothing for keeps its packages.
+func clearExistingVersions(logPath, dist, distDir, gnupgDir string, dscFiles []string, debs []importedDeb, published []string, force bool) error {
 	reprepro := func(args string) string {
 		return fmt.Sprintf("mkdir -p %s && cd %s/ && %s reprepro %s", sq(distDir), sq(distDir), gnupgDir, args)
 	}
@@ -747,21 +850,29 @@ func clearExistingVersions(logPath, dist, distDir, gnupgDir string, dscFiles, de
 			return err
 		}
 		existing := listedVersions(reprepro(fmt.Sprintf("--list-format '${version}\\n' -T dsc list %s %s", dist, sq(source))))
-		if !needsReplacing(existing, version, force) {
-			continue
+		if needsReplacing(existing, version, force) {
+			desc := fmt.Sprintf("Replacing the source of %s %s with the imported %s", source, strings.Join(existing, ", "), version)
+			cmdStr := reprepro(fmt.Sprintf("-v -v -v -T dsc remove %s %s", dist, sq(source)))
+			if _, err := systemutil.CmdExec(cmdStr, desc, logPath); err != nil {
+				return fmt.Errorf("failed to remove the existing source of %s: %w", source, err)
+			}
 		}
-		cmdStr := reprepro(fmt.Sprintf("-v -v -v removesrc %s %s", dist, sq(source)))
-		desc := fmt.Sprintf("Replacing %s %s with the imported %s", source, strings.Join(existing, ", "), version)
-		if _, err := systemutil.CmdExec(cmdStr, desc, logPath); err != nil {
-			return fmt.Errorf("failed to remove the existing %s: %w", source, err)
+
+		filter := fmt.Sprintf("$Source (== %s)", source)
+		if !force {
+			filter += fmt.Sprintf(", $SourceVersion (!= %s)", version)
+		}
+		for _, arch := range replacedArchitectures(debs, source, published) {
+			cmdStr := reprepro(fmt.Sprintf("-v -v -v -A %s -T deb removefilter %s %s", sq(arch), dist, sq(filter)))
+			desc := fmt.Sprintf("Removing the existing %s packages of %s", arch, source)
+			if _, err := systemutil.CmdExec(cmdStr, desc, logPath); err != nil {
+				return fmt.Errorf("failed to remove the existing %s packages of %s: %w", arch, source, err)
+			}
 		}
 	}
 
-	for _, deb := range debFiles {
-		name, version, arch, err := debIdentity(deb)
-		if err != nil {
-			return err
-		}
+	for _, deb := range debs {
+		name, version, arch := deb.name, deb.version, deb.arch
 		// An arch: all package is stored under every architecture, so it is
 		// looked up across all of them; an architecture specific one only
 		// replaces its own architecture.
@@ -904,19 +1015,26 @@ type targetSandbox struct {
 	// their own so each can be tested without installing all of them.
 	downloads  string
 	submission importSubmission
+	archs      importArchitectures
+	arch       string
 }
 
-func newTargetSandbox(ctx context.Context, workdir string, submission importSubmission) *targetSandbox {
+func newTargetSandbox(ctx context.Context, workdir string, submission importSubmission, archs importArchitectures, arch string) *targetSandbox {
 	return &targetSandbox{
 		ctx:        ctx,
-		root:       filepath.Join(workdir, "apt-target"),
+		root:       filepath.Join(workdir, "apt-target-"+arch),
 		downloads:  filepath.Join(workdir, "files"),
 		submission: submission,
+		archs:      archs,
+		arch:       arch,
 	}
 }
 
 func (t *targetSandbox) aptOpts() string {
-	return aptOptsFor(t.root, true)
+	if slices.Contains(t.archs.partial, t.arch) {
+		return aptOptsFor(t.root, true, t.archs.primary, t.arch)
+	}
+	return aptOptsFor(t.root, true, t.arch)
 }
 
 // upstreamComponents turns the reprepro update syntax used in the repo config
@@ -938,7 +1056,7 @@ func exportedRepoDir(dist string) string {
 	return filepath.Join(irgshConfig.Repo.Workdir, dist, "www")
 }
 
-func (t *targetSandbox) prepare(logPath string, debFiles []string) error {
+func (t *targetSandbox) prepare(logPath string, debs []importedDeb) error {
 	if _, err := prepareAptRoot(t.root, t.submission.KeyringPath); err != nil {
 		return err
 	}
@@ -974,7 +1092,7 @@ func (t *targetSandbox) prepare(logPath string, debFiles []string) error {
 	}
 	sourcesList += fmt.Sprintf("deb [trusted=yes] file://%s ./\n", t.downloads)
 
-	if err := t.pinDownloads(logPath, debFiles); err != nil {
+	if err := t.pinDownloads(logPath, debs); err != nil {
 		return err
 	}
 
@@ -1002,14 +1120,10 @@ func (t *targetSandbox) prepare(logPath string, debFiles []string) error {
 // while apt insisted on the 4:26 copy already in the repository - the very
 // copy the import removes. Nothing is installed in the sandbox, so 990 is
 // enough to win over the default 500 without having to allow downgrades.
-func (t *targetSandbox) pinDownloads(logPath string, debFiles []string) error {
+func (t *targetSandbox) pinDownloads(logPath string, debs []importedDeb) error {
 	var stanzas []string
-	for _, deb := range debFiles {
-		name, version, _, err := debIdentity(deb)
-		if err != nil {
-			return err
-		}
-		stanzas = append(stanzas, pinStanza(name, version))
+	for _, deb := range debs {
+		stanzas = append(stanzas, pinStanza(deb.name, deb.version))
 	}
 	if err := os.WriteFile(filepath.Join(t.root, "preferences"), []byte(strings.Join(stanzas, "\n")), 0644); err != nil {
 		return fmt.Errorf("failed to write the target preferences: %w", err)
@@ -1050,19 +1164,19 @@ func (t *targetSandbox) indexDownloads(logPath string) error {
 // Conflicts on each other, and both still belong in the archive. The other
 // downloaded files are still on the apt command line as local candidates, so
 // a package may satisfy its dependencies from its own siblings.
-func (t *targetSandbox) simulate(logPath string, debFiles []string) error {
+func (t *targetSandbox) simulate(logPath string, debs []importedDeb) error {
 	var failed []string
-	for _, deb := range debFiles {
+	for _, deb := range debs {
 		// The exact version is asked for: by name alone apt would pick the
 		// newer copy our repository already carries, and a downgrade would
 		// go unchecked.
-		name, version, _, err := debIdentity(deb)
-		if err != nil {
-			return err
+		name := deb.name
+		if deb.arch != "all" {
+			name += ":" + deb.arch
 		}
-		_, err = systemutil.CmdExecContext(
+		_, err := systemutil.CmdExecContext(
 			t.ctx,
-			fmt.Sprintf("apt-get %s --simulate --no-install-recommends install %s", t.aptOpts(), sq(name+"="+version)),
+			fmt.Sprintf("apt-get %s --simulate --no-install-recommends install %s", t.aptOpts(), sq(name+"="+deb.version)),
 			"Simulating the installation of "+name,
 			logPath,
 		)
@@ -1079,9 +1193,9 @@ func (t *targetSandbox) simulate(logPath string, debFiles []string) error {
 
 // checkDependencies reports whether the imported packages are installable on
 // a machine that has our repository and its upstream distribution.
-func checkDependencies(ctx context.Context, logPath, workdir string, submission importSubmission, debFiles []string) error {
-	target := newTargetSandbox(ctx, workdir, submission)
-	if err := target.prepare(logPath, debFiles); err != nil {
+func checkDependencies(ctx context.Context, logPath, workdir string, submission importSubmission, archs importArchitectures, arch string, debs, checked []importedDeb) error {
+	target := newTargetSandbox(ctx, workdir, submission, archs, arch)
+	if err := target.prepare(logPath, debs); err != nil {
 		if errors.Is(err, errRepoNotExported) {
 			// Nothing has been published yet, so there is nothing to resolve
 			// against. Say so rather than reporting a pass.
@@ -1092,5 +1206,5 @@ func checkDependencies(ctx context.Context, logPath, workdir string, submission 
 		}
 		return fmt.Errorf("could not prepare the dependency check: %w", err)
 	}
-	return target.simulate(logPath, debFiles)
+	return target.simulate(logPath, checked)
 }

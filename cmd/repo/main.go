@@ -184,8 +184,9 @@ func startMonitoringHeartbeat() {
 		monitoring.InstanceTypeRepo, irgshConfig.Repo.Workdir,
 		irgshConfig.Repo.DistCodename,
 		monitoring.RepoHeartbeatInfo{
-			PublicURL:      irgshConfig.Repo.PublicURL,
-			DistComponents: irgshConfig.Repo.DistComponents,
+			PublicURL:         irgshConfig.Repo.PublicURL,
+			DistComponents:    irgshConfig.Repo.DistComponents,
+			DistArchitectures: supportedArchitectures(),
 		},
 		interval, func() int { return int(activeTasks.Load()) },
 	)
