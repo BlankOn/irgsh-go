@@ -395,3 +395,9 @@ func TestJoinDistComponent(t *testing.T) {
 	assert.Equal(t, "main", joinDistComponent("", "main"))
 	assert.Equal(t, "", joinDistComponent("", ""))
 }
+
+func TestDisplayedArchitectures(t *testing.T) {
+	assert.Equal(t, "amd64, arm64", displayedArchitectures(&monitoring.InstanceInfo{Arch: "amd64", DistArchitectures: "amd64 arm64"}))
+	assert.Equal(t, "amd64", displayedArchitectures(&monitoring.InstanceInfo{Arch: "amd64"}), "a repo worker that reports no list")
+	assert.Empty(t, displayedArchitectures(&monitoring.InstanceInfo{}))
+}

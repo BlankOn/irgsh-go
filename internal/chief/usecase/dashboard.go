@@ -270,7 +270,7 @@ func buildWorkerViews(instances []*monitoring.InstanceInfo) []WorkerView {
 			Type:        string(inst.InstanceType),
 			BadgeClass:  badgeClass,
 			Dist:        inst.Dist,
-			Arch:        inst.Arch,
+			Arch:        displayedArchitectures(inst),
 			Hostname:    inst.Hostname,
 			Status:      string(inst.Status),
 			StatusClass: statusClass,
@@ -673,4 +673,11 @@ func markStuck(reason, class, text *string, spinner *bool, missing string) {
 	*class = "status-offline"
 	*text = "STUCK"
 	*spinner = false
+}
+
+func displayedArchitectures(inst *monitoring.InstanceInfo) string {
+	if archs := strings.Fields(inst.DistArchitectures); len(archs) > 0 {
+		return strings.Join(archs, ", ")
+	}
+	return inst.Arch
 }
