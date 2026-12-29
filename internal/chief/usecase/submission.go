@@ -15,6 +15,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/blankon/irgsh-go/internal/chief/domain"
+	"github.com/blankon/irgsh-go/internal/config"
 	"github.com/blankon/irgsh-go/internal/monitoring"
 	"github.com/blankon/irgsh-go/pkg/httputil"
 	"github.com/blankon/irgsh-go/pkg/systemutil"
@@ -72,10 +73,11 @@ func (ss *SubmissionService) SubmitPackage(submission domain.Submission) (domain
 	if !domain.SafeIDPattern.MatchString(submission.Tarball) {
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "invalid tarball identifier")
 	}
-	if err := requireOnlineWorkers(ss.workers, submission.Dist, packageWorkerTypes); err != nil {
+	if err := requireOnlineWorkers(ss.workers, submission.Dist, packageWorkers(config.DefaultArch)); err != nil {
 		return domain.SubmitPayloadResponse{}, err
 	}
 
+	submission.Arch = config.DefaultArch
 	submission.Timestamp = time.Now()
 	submission.TaskUUID = submission.Timestamp.Format("2006-01-02-150405") + "_" + uuid.New().String() + "_" + submission.MaintainerFingerprint + "_" + submission.PackageName
 
@@ -114,7 +116,7 @@ func (ss *SubmissionService) SubmitPackage(submission domain.Submission) (domain
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "400")
 	}
 
-	if err := ss.taskQueue.SendBuildChain(submission.TaskUUID, submission.Dist, jsonStr); err != nil {
+	if err := ss.taskQueue.SendBuildChain(submission.TaskUUID, submission.Dist, submission.Arch, jsonStr); err != nil {
 		log.Printf("Could not send build chain: %v\n", err)
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusInternalServerError, "500")
 	}
@@ -156,7 +158,7 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 		log.Printf("Job not found for retry: %s: %v\n", oldTaskUUID, err)
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusNotFound, `{"error": "job not found"}`)
 	}
-	if err := requireOnlineWorkers(ss.workers, job.Dist, packageWorkerTypes); err != nil {
+	if err := requireOnlineWorkers(ss.workers, job.Dist, packageWorkers(config.DefaultArch)); err != nil {
 		return domain.SubmitPayloadResponse{}, err
 	}
 
@@ -208,6 +210,7 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 		TaskUUID:              newTaskUUID,
 		Timestamp:             newTimestamp,
 		Dist:                  job.Dist,
+		Arch:                  config.DefaultArch,
 		PackageName:           job.PackageName,
 		PackageVersion:        job.PackageVersion,
 		PackageURL:            job.PackageURL,
@@ -226,7 +229,7 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID string) (domain.SubmitPay
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusInternalServerError, `{"error": "failed to marshal submission"}`)
 	}
 
-	if err := ss.taskQueue.SendBuildChain(submission.TaskUUID, submission.Dist, jsonStr); err != nil {
+	if err := ss.taskQueue.SendBuildChain(submission.TaskUUID, submission.Dist, submission.Arch, jsonStr); err != nil {
 		log.Printf("Could not send retry build chain: %v\n", err)
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusInternalServerError, `{"error": "failed to queue retry task"}`)
 	}
@@ -265,7 +268,7 @@ func (ss *SubmissionService) BuildISO(submission domain.ISOSubmission) (domain.S
 	if submission.Branch == "" {
 		return domain.SubmitPayloadResponse{}, httputil.NewHTTPError(http.StatusBadRequest, "branch is required")
 	}
-	if err := requireOnlineWorkers(ss.workers, submission.Dist, isoWorkerTypes); err != nil {
+	if err := requireOnlineWorkers(ss.workers, submission.Dist, isoWorkers); err != nil {
 		return domain.SubmitPayloadResponse{}, err
 	}
 
@@ -357,7 +360,7 @@ func (ss *SubmissionService) ImportPackages(submission domain.ImportSubmission) 
 				"keyringPath must be an absolute path to a .gpg or .asc keyring on the repo worker")
 		}
 	}
-	if err := requireOnlineWorkers(ss.workers, submission.Dist, importWorkerTypes); err != nil {
+	if err := requireOnlineWorkers(ss.workers, submission.Dist, importWorkers); err != nil {
 		return domain.SubmitPayloadResponse{}, err
 	}
 

@@ -11,6 +11,20 @@ import (
 	"github.com/RichardKnop/machinery/v1"
 )
 
+func TestNewBuildChain_RoutesBuildByArchAndRepoByDist(t *testing.T) {
+	for arch, buildQueue := range map[string]string{
+		"amd64": "irgsh-sinambung",
+		"arm64": "irgsh-sinambung-arm64",
+	} {
+		chain, err := newBuildChain("pipeline-1", "sinambung", arch, []byte("{}"))
+		require.NoError(t, err)
+		require.Len(t, chain.Tasks, 2)
+		assert.Equal(t, buildQueue, chain.Tasks[0].RoutingKey)
+		assert.Equal(t, "irgsh-sinambung", chain.Tasks[1].RoutingKey)
+		assert.Same(t, chain.Tasks[1], chain.Tasks[0].OnSuccess[0])
+	}
+}
+
 // Machinery keys task state by UUID alone, so a build chain whose two stages
 // share one UUID also shares one state record: a failing repo stage overwrites
 // the build stage's SUCCESS and the dashboard reports a build that never

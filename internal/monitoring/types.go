@@ -28,6 +28,7 @@ type InstanceInfo struct {
 	Hostname     string       `json:"hostname"`      // Server hostname
 	PID          int          `json:"pid"`           // Process ID
 	Dist         string       `json:"dist"`          // Distribution codename this instance serves
+	Arch         string       `json:"arch,omitempty"`
 	// PublicURL and DistComponents are only meaningful for repo instances,
 	// so chief can answer "where is dist X published" without holding its
 	// own repo config (chief itself is distribution-agnostic).

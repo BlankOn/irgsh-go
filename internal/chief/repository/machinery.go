@@ -17,20 +17,23 @@ func NewMachineryTaskQueue(server *machinery.Server) *MachineryTaskQueue {
 	return &MachineryTaskQueue{server: server}
 }
 
-func (m *MachineryTaskQueue) SendBuildChain(taskUUID, dist string, payload []byte) error {
-	queue := config.DistQueue(dist)
+func newBuildChain(taskUUID, dist, arch string, payload []byte) (*tasks.Chain, error) {
 	buildSig := tasks.Signature{
 		Name:       "build",
 		UUID:       taskUUID,
-		RoutingKey: queue,
+		RoutingKey: config.BuildQueue(dist, arch),
 		Args:       []tasks.Arg{{Type: "string", Value: string(payload)}},
 	}
 	repoSig := tasks.Signature{
 		Name:       "repo",
 		UUID:       repoTaskUUID(taskUUID),
-		RoutingKey: queue,
+		RoutingKey: config.DistQueue(dist),
 	}
-	chain, err := tasks.NewChain(&buildSig, &repoSig)
+	return tasks.NewChain(&buildSig, &repoSig)
+}
+
+func (m *MachineryTaskQueue) SendBuildChain(taskUUID, dist, arch string, payload []byte) error {
+	chain, err := newBuildChain(taskUUID, dist, arch, payload)
 	if err != nil {
 		return err
 	}

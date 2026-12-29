@@ -10,6 +10,7 @@ type Submission struct {
 	// Dist is the target distribution to build for and publish into, e.g.
 	// "verbeek". It selects which builder/repo instances handle this job.
 	Dist                   string `json:"dist"`
+	Arch                   string `json:"arch"`
 	PackageName            string `json:"packageName"`
 	PackageVersion         string `json:"packageVersion"`
 	PackageExtendedVersion string `json:"packageExtendedVersion"`

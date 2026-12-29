@@ -9,8 +9,10 @@ import (
 	"log"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strconv"
 
+	"github.com/blankon/irgsh-go/internal/config"
 	"github.com/blankon/irgsh-go/internal/logstream"
 	"github.com/blankon/irgsh-go/internal/notification"
 	"github.com/blankon/irgsh-go/pkg/systemutil"
@@ -45,6 +47,20 @@ func sendBuildNotification(taskUUID, status string, jobInfo notification.JobNoti
 	)
 }
 
+func checkBuildTarget(raw map[string]interface{}, servedDist, servedArch string) error {
+	if dist, _ := raw["dist"].(string); dist != "" && dist != servedDist {
+		return fmt.Errorf("build task targeted dist %q but this builder instance serves %q", dist, servedDist)
+	}
+	arch, _ := raw["arch"].(string)
+	if arch == "" {
+		arch = config.DefaultArch
+	}
+	if arch != servedArch {
+		return fmt.Errorf("build task targeted architecture %q but this builder instance serves %q", arch, servedArch)
+	}
+	return nil
+}
+
 // Main task wrapper
 func Build(payload string) (next string, err error) {
 	in := []byte(payload)
@@ -54,9 +70,8 @@ func Build(payload string) (next string, err error) {
 	taskUUID := raw["taskUUID"].(string)
 	fmt.Println("Processing pipeline :" + taskUUID)
 
-	if dist, ok := raw["dist"].(string); ok && dist != "" && dist != irgshConfig.Builder.DistCodename {
-		return "", fmt.Errorf("build task targeted dist %q but this builder instance serves %q",
-			dist, irgshConfig.Builder.DistCodename)
+	if err := checkBuildTarget(raw, irgshConfig.Builder.DistCodename, runtime.GOARCH); err != nil {
+		return "", err
 	}
 
 	// Extract job info for notifications

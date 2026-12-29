@@ -41,6 +41,7 @@ func TestBuildWorkerViews(t *testing.T) {
 		{
 			InstanceType: monitoring.InstanceTypeBuilder,
 			Hostname:     "builder-1",
+			Arch:         "arm64",
 			Status:       monitoring.StatusOnline,
 			StartTime:    now.Add(-2 * time.Hour),
 			ActiveTasks:  1,
@@ -71,6 +72,7 @@ func TestBuildWorkerViews(t *testing.T) {
 	// builder
 	assert.Equal(t, "badge-builder", views[0].BadgeClass)
 	assert.Equal(t, "builder-1", views[0].Hostname)
+	assert.Equal(t, "arm64", views[0].Arch)
 	assert.Equal(t, "status-online", views[0].StatusClass)
 	assert.Equal(t, "55.5", views[0].CPU)
 	assert.Equal(t, 1, views[0].ActiveTasks)

@@ -32,6 +32,11 @@ Chief is distribution-agnostic. Each builder, repo, and ISO worker has one fixed
 instances may serve one distribution while an instance never serves a different
 distribution. Workers also validate the distribution carried by a task instead
 of trusting routing alone.
+A builder also serves one architecture, the one its binary was built for. amd64
+builds stay on `irgsh-<dist_codename>`; any other architecture uses
+`irgsh-<dist_codename>-<arch>`. Repo and ISO tasks always use the distribution
+queue. Chief assigns the architecture, currently always amd64, and a payload or
+heartbeat without one means amd64.
 Chief queues a package, retry, import, or ISO task only when the heartbeat
 registry shows an online worker of each needed type for that distribution, and
 otherwise rejects it with the missing worker. The dashboard marks a queued job

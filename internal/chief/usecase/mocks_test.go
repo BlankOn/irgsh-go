@@ -8,15 +8,15 @@ import (
 
 // mockTaskQueue implements TaskQueue for testing.
 type mockTaskQueue struct {
-	sendBuildChainFn func(taskUUID, dist string, payload []byte) error
+	sendBuildChainFn func(taskUUID, dist, arch string, payload []byte) error
 	sendImportTaskFn func(taskUUID, dist string, payload []byte) error
 	sendISOTaskFn    func(taskUUID, dist string, payload []byte) error
 	getTaskStateFn   func(taskName, taskUUID string) string
 }
 
-func (m *mockTaskQueue) SendBuildChain(taskUUID, dist string, payload []byte) error {
+func (m *mockTaskQueue) SendBuildChain(taskUUID, dist, arch string, payload []byte) error {
 	if m.sendBuildChainFn != nil {
-		return m.sendBuildChainFn(taskUUID, dist, payload)
+		return m.sendBuildChainFn(taskUUID, dist, arch, payload)
 	}
 	return nil
 }

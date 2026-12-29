@@ -534,6 +534,7 @@
                 <tr>
                     <th>Type</th>
                     <th>Dist</th>
+                    <th>Arch</th>
                     <th>Hostname</th>
                     <th>Status</th>
                     <th>Uptime</th>
@@ -548,6 +549,7 @@
                 <tr>
                     <td><span class="badge {{.BadgeClass}}">{{.Type}}</span></td>
                     <td>{{.Dist}}</td>
+                    <td>{{or .Arch "-"}}</td>
                     <td>{{.Hostname}}</td>
                     <td><span class="{{.StatusClass}}">{{.Status}}</span></td>
                     <td>{{.Uptime}}</td>

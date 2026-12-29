@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/blankon/irgsh-go/internal/chief/domain"
+	"github.com/blankon/irgsh-go/internal/config"
 	"github.com/blankon/irgsh-go/internal/monitoring"
 	"github.com/blankon/irgsh-go/internal/storage"
 )
@@ -70,6 +71,7 @@ type WorkerView struct {
 	Type        string
 	BadgeClass  string
 	Dist        string
+	Arch        string
 	Hostname    string
 	Status      string
 	StatusClass string
@@ -268,6 +270,7 @@ func buildWorkerViews(instances []*monitoring.InstanceInfo) []WorkerView {
 			Type:        string(inst.InstanceType),
 			BadgeClass:  badgeClass,
 			Dist:        inst.Dist,
+			Arch:        inst.Arch,
 			Hostname:    inst.Hostname,
 			Status:      string(inst.Status),
 			StatusClass: statusClass,
@@ -306,9 +309,9 @@ func (d *DashboardService) buildJobViews(online onlineDists) []JobView {
 	for _, job := range jobs {
 		view := buildJobView(job, jakartaLoc)
 		if online != nil && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
-			needed := packageWorkerTypes
+			needed := packageWorkers(config.DefaultArch)
 			if job.BuildState == "SUCCESS" {
-				needed = []monitoring.InstanceType{monitoring.InstanceTypeRepo}
+				needed = importWorkers
 			}
 			markStuck(&view.PendingReason, &view.StatusClass, &view.StatusText, &view.ShowSpinner,
 				online.missingWorker(job.Dist, needed))
@@ -482,7 +485,7 @@ func (d *DashboardService) buildISOJobViews(online onlineDists) []ISOJobView {
 		if online != nil && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
 			spinner := false
 			markStuck(&view.PendingReason, &view.StatusClass, &view.State, &spinner,
-				online.missingWorker(job.Dist, isoWorkerTypes))
+				online.missingWorker(job.Dist, isoWorkers))
 		}
 		views = append(views, view)
 	}
@@ -526,7 +529,7 @@ func (d *DashboardService) buildImportJobViews(online onlineDists) []ImportJobVi
 		}
 		if online != nil && job.TargetDist != "" && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
 			markStuck(&view.PendingReason, &view.StatusClass, &view.State, &view.ShowSpinner,
-				online.missingWorker(job.TargetDist, importWorkerTypes))
+				online.missingWorker(job.TargetDist, importWorkers))
 		}
 		views = append(views, view)
 	}

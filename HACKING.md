@@ -64,6 +64,10 @@ make repo
 network exposure and container lifetime are acceptable in the development
 environment.
 
+Chief currently queues amd64 builds only, so a package submission needs an amd64
+builder. A builder run on an arm64 machine waits on the arm64 queue and is not
+given those jobs.
+
 Submit test packages only to this isolated stack. Use test maintainers, keys,
 repositories, and artifacts. Do not point development commands at a production
 chief, Redis, repository, or worker.

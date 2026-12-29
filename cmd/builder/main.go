@@ -6,6 +6,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"runtime"
 	"sync/atomic"
 	"time"
 
@@ -143,7 +144,7 @@ func main() {
 			&machineryConfig.Config{
 				Broker:        irgshConfig.Redis,
 				ResultBackend: irgshConfig.Redis,
-				DefaultQueue:  config.DistQueue(irgshConfig.Builder.DistCodename),
+				DefaultQueue:  config.BuildQueue(irgshConfig.Builder.DistCodename, runtime.GOARCH),
 			},
 		)
 		if err != nil {

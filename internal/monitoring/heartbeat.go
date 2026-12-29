@@ -4,6 +4,7 @@ import (
 	"context"
 	"log"
 	"os"
+	"runtime"
 	"time"
 )
 
@@ -43,6 +44,7 @@ func StartHeartbeatLoop(
 			Hostname:       GetHostname(),
 			PID:            os.Getpid(),
 			Dist:           dist,
+			Arch:           runtime.GOARCH,
 			PublicURL:      repoInfo.PublicURL,
 			DistComponents: repoInfo.DistComponents,
 			StartTime:      startTime,

@@ -65,24 +65,42 @@ func TestOnlineDistsFrom_IgnoresOfflineAndSortsUnique(t *testing.T) {
 		nil,
 	})
 
-	assert.Equal(t, []string{"sinambung", "verbeek"}, online[monitoring.InstanceTypeBuilder])
-	assert.Empty(t, online[monitoring.InstanceTypeRepo])
-	assert.Empty(t, online[monitoring.InstanceTypeISO])
+	assert.Equal(t, []string{"sinambung", "verbeek"}, online[workerNeed{Type: monitoring.InstanceTypeBuilder, Arch: "amd64"}])
+	assert.Empty(t, online[workerNeed{Type: monitoring.InstanceTypeRepo}])
+	assert.Empty(t, online[workerNeed{Type: monitoring.InstanceTypeISO}])
 }
 
 func TestMissingWorker(t *testing.T) {
 	online := onlineDistsFrom(productionWorkers().mustList(t))
 
-	assert.Empty(t, online.missingWorker("sinambung", packageWorkerTypes))
+	assert.Empty(t, online.missingWorker("sinambung", packageWorkers("amd64")))
 	assert.Equal(t,
-		"no online builder worker serves dist 'sinambungs' (online builder dists: sinambung, verbeek)",
-		online.missingWorker("sinambungs", packageWorkerTypes))
+		"no online amd64 builder worker serves dist 'sinambungs' (online amd64 builder dists: sinambung, verbeek)",
+		online.missingWorker("sinambungs", packageWorkers("amd64")))
 	assert.Equal(t,
 		"no online repo worker serves dist 'verbeek' (online repo dists: sinambung)",
-		online.missingWorker("verbeek", packageWorkerTypes))
+		online.missingWorker("verbeek", packageWorkers("amd64")))
 	assert.Equal(t,
 		"no iso worker is online, so nothing serves dist 'sinambung'",
-		online.missingWorker("sinambung", isoWorkerTypes))
+		online.missingWorker("sinambung", isoWorkers))
+}
+
+func TestMissingWorker_SeparatesBuilderArchitectures(t *testing.T) {
+	arm64Builder := instance(monitoring.InstanceTypeBuilder, "sinambung", monitoring.StatusOnline)
+	arm64Builder.Arch = "arm64"
+	arm64Repo := instance(monitoring.InstanceTypeRepo, "sinambung", monitoring.StatusOnline)
+	arm64Repo.Arch = "arm64"
+	online := onlineDistsFrom([]*monitoring.InstanceInfo{arm64Builder, arm64Repo})
+
+	assert.Empty(t, online.missingWorker("sinambung", packageWorkers("arm64")))
+	assert.Equal(t,
+		"no amd64 builder worker is online, so nothing serves dist 'sinambung'",
+		online.missingWorker("sinambung", packageWorkers("amd64")))
+	assert.Empty(t, online.missingWorker("sinambung", importWorkers), "a repo worker serves every architecture")
+
+	legacy := onlineDistsFrom(productionWorkers().mustList(t))
+	assert.Empty(t, legacy.missingWorker("sinambung", packageWorkers("amd64")))
+	assert.NotEmpty(t, legacy.missingWorker("sinambung", packageWorkers("arm64")))
 }
 
 func (m *mockInstanceRegistry) mustList(t *testing.T) []*monitoring.InstanceInfo {
@@ -93,10 +111,10 @@ func (m *mockInstanceRegistry) mustList(t *testing.T) []*monitoring.InstanceInfo
 }
 
 func TestRequireOnlineWorkers(t *testing.T) {
-	assert.NoError(t, requireOnlineWorkers(nil, "anything", packageWorkerTypes))
-	assert.NoError(t, requireOnlineWorkers(productionWorkers(), "sinambung", packageWorkerTypes))
+	assert.NoError(t, requireOnlineWorkers(nil, "anything", packageWorkers("amd64")))
+	assert.NoError(t, requireOnlineWorkers(productionWorkers(), "sinambung", packageWorkers("amd64")))
 
-	err := requireOnlineWorkers(productionWorkers(), "sinambungs", packageWorkerTypes)
+	err := requireOnlineWorkers(productionWorkers(), "sinambungs", packageWorkers("amd64"))
 	requireHTTPError(t, err, http.StatusUnprocessableEntity, "'sinambungs'", "sinambung, verbeek", "not queued")
 
 	failing := &mockInstanceRegistry{
@@ -104,14 +122,14 @@ func TestRequireOnlineWorkers(t *testing.T) {
 			return nil, errors.New("redis down")
 		},
 	}
-	err = requireOnlineWorkers(failing, "sinambung", packageWorkerTypes)
+	err = requireOnlineWorkers(failing, "sinambung", packageWorkers("amd64"))
 	requireHTTPError(t, err, http.StatusServiceUnavailable, "not queued")
 }
 
 func TestSubmitPackage_RejectsDistWithoutWorkers(t *testing.T) {
 	queued := false
 	touched := false
-	tq := &mockTaskQueue{sendBuildChainFn: func(string, string, []byte) error { queued = true; return nil }}
+	tq := &mockTaskQueue{sendBuildChainFn: func(string, string, string, []byte) error { queued = true; return nil }}
 	fs := &mockFileStorage{
 		submissionsDir: t.TempDir(),
 		ensureDirFn:    func(string) error { touched = true; return nil },
@@ -125,14 +143,14 @@ func TestSubmitPackage_RejectsDistWithoutWorkers(t *testing.T) {
 		Tarball:               "tarball-1",
 	})
 
-	requireHTTPError(t, err, http.StatusUnprocessableEntity, "no online builder worker serves dist 'sinambungs'")
+	requireHTTPError(t, err, http.StatusUnprocessableEntity, "no online amd64 builder worker serves dist 'sinambungs'")
 	assert.False(t, queued, "nothing may be queued for an unserved dist")
 	assert.False(t, touched, "the submission is rejected before its files are moved")
 }
 
 func TestRetryPipeline_RejectsDistWithoutWorkers(t *testing.T) {
 	queued := false
-	tq := &mockTaskQueue{sendBuildChainFn: func(string, string, []byte) error { queued = true; return nil }}
+	tq := &mockTaskQueue{sendBuildChainFn: func(string, string, string, []byte) error { queued = true; return nil }}
 	js := &mockJobStore{getJobFn: func(string) (*monitoring.JobInfo, error) {
 		return &monitoring.JobInfo{TaskUUID: "old", Dist: "verbeek", PackageName: "pkg"}, nil
 	}}
@@ -202,7 +220,7 @@ func TestDashboard_ExplainsStuckJobs(t *testing.T) {
 	typo := data.Jobs[0]
 	assert.Equal(t, "STUCK", typo.StatusText)
 	assert.False(t, typo.ShowSpinner)
-	assert.Equal(t, "no online builder worker serves dist 'sinambungs' (online builder dists: sinambung, verbeek)", typo.PendingReason)
+	assert.Equal(t, "no online amd64 builder worker serves dist 'sinambungs' (online amd64 builder dists: sinambung, verbeek)", typo.PendingReason)
 	assert.Empty(t, data.Jobs[1].PendingReason, "a served dist is just pending")
 	assert.True(t, data.Jobs[1].ShowSpinner)
 	assert.Equal(t, "no online repo worker serves dist 'verbeek' (online repo dists: sinambung)", data.Jobs[2].PendingReason,
@@ -219,5 +237,5 @@ func TestDashboard_ExplainsStuckJobs(t *testing.T) {
 
 	var buf bytes.Buffer
 	require.NoError(t, ds.RenderIndexHTML(&buf))
-	assert.Contains(t, buf.String(), `<div class="pending-reason">no online builder worker serves dist &#39;sinambungs&#39;`)
+	assert.Contains(t, buf.String(), `<div class="pending-reason">no online amd64 builder worker serves dist &#39;sinambungs&#39;`)
 }

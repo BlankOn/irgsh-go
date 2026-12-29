@@ -1,6 +1,7 @@
 package usecase
 
 import (
+	"encoding/json"
 	"errors"
 	"net/http"
 	"os"
@@ -117,7 +118,7 @@ func TestSubmitPackage_QueueFailure(t *testing.T) {
 	require.NoError(t, os.WriteFile(filepath.Join(tmpDir, tarballName+".token"), []byte("sig"), 0644))
 
 	tq := &mockTaskQueue{
-		sendBuildChainFn: func(taskUUID, dist string, payload []byte) error {
+		sendBuildChainFn: func(taskUUID, dist, arch string, payload []byte) error {
 			return errors.New("queue down")
 		},
 	}
@@ -163,11 +164,13 @@ func TestSubmitPackage_Success(t *testing.T) {
 		},
 	}
 
-	var queuedUUID string
+	var queuedUUID, queuedArch string
+	var queued domain.Submission
 	tq := &mockTaskQueue{
-		sendBuildChainFn: func(taskUUID, dist string, payload []byte) error {
+		sendBuildChainFn: func(taskUUID, dist, arch string, payload []byte) error {
 			queuedUUID = taskUUID
-			return nil
+			queuedArch = arch
+			return json.Unmarshal(payload, &queued)
 		},
 	}
 
@@ -188,6 +191,7 @@ func TestSubmitPackage_Success(t *testing.T) {
 
 	sub := domain.Submission{
 		Dist:                  "verbeek",
+		Arch:                  "arm64",
 		MaintainerFingerprint: "ABCDEF1234567890",
 		PackageName:           "testpkg",
 		PackageVersion:        "1.0",
@@ -198,6 +202,8 @@ func TestSubmitPackage_Success(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, resp.PipelineID)
 	assert.Equal(t, resp.PipelineID, queuedUUID)
+	assert.Equal(t, "amd64", queuedArch, "chief decides the architecture, not the client")
+	assert.Equal(t, "amd64", queued.Arch)
 	assert.Equal(t, "testpkg", recordedJob.PackageName)
 	assert.Equal(t, "verbeek", recordedJob.Dist)
 	assert.Equal(t, "PENDING", recordedJob.State)

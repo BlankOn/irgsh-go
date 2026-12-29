@@ -146,6 +146,15 @@ func DistQueue(dist string) string {
 	return "irgsh-" + dist
 }
 
+const DefaultArch = "amd64"
+
+func BuildQueue(dist, arch string) string {
+	if arch == "" || arch == DefaultArch {
+		return DistQueue(dist)
+	}
+	return DistQueue(dist) + "-" + arch
+}
+
 // LoadConfigFromPath loads irgsh config from a specific file path
 func LoadConfigFromPath(configPath string, component Component) (cfg IrgshConfig, err error) {
 	if configPath == "" {

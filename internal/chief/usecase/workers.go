@@ -7,35 +7,56 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/blankon/irgsh-go/internal/config"
 	"github.com/blankon/irgsh-go/internal/monitoring"
 	"github.com/blankon/irgsh-go/pkg/httputil"
 )
 
+type workerNeed struct {
+	Type monitoring.InstanceType
+	Arch string
+}
+
+func (n workerNeed) String() string {
+	if n.Arch == "" {
+		return string(n.Type)
+	}
+	return n.Arch + " " + string(n.Type)
+}
+
 var (
-	packageWorkerTypes = []monitoring.InstanceType{monitoring.InstanceTypeBuilder, monitoring.InstanceTypeRepo}
-	importWorkerTypes  = []monitoring.InstanceType{monitoring.InstanceTypeRepo}
-	isoWorkerTypes     = []monitoring.InstanceType{monitoring.InstanceTypeISO}
+	importWorkers = []workerNeed{{Type: monitoring.InstanceTypeRepo}}
+	isoWorkers    = []workerNeed{{Type: monitoring.InstanceTypeISO}}
 )
 
-type onlineDists map[monitoring.InstanceType][]string
+func packageWorkers(arch string) []workerNeed {
+	return []workerNeed{
+		{Type: monitoring.InstanceTypeBuilder, Arch: arch},
+		{Type: monitoring.InstanceTypeRepo},
+	}
+}
+
+type onlineDists map[workerNeed][]string
 
 func onlineDistsFrom(instances []*monitoring.InstanceInfo) onlineDists {
-	seen := map[monitoring.InstanceType]map[string]bool{}
+	online := onlineDists{}
 	for _, inst := range instances {
 		if inst == nil || inst.Status != monitoring.StatusOnline || inst.Dist == "" {
 			continue
 		}
-		if seen[inst.InstanceType] == nil {
-			seen[inst.InstanceType] = map[string]bool{}
+		served := workerNeed{Type: inst.InstanceType}
+		if inst.InstanceType == monitoring.InstanceTypeBuilder {
+			served.Arch = inst.Arch
+			if served.Arch == "" {
+				served.Arch = config.DefaultArch
+			}
 		}
-		seen[inst.InstanceType][inst.Dist] = true
+		if !containsString(online[served], inst.Dist) {
+			online[served] = append(online[served], inst.Dist)
+		}
 	}
-	online := onlineDists{}
-	for instanceType, dists := range seen {
-		for dist := range dists {
-			online[instanceType] = append(online[instanceType], dist)
-		}
-		sort.Strings(online[instanceType])
+	for _, dists := range online {
+		sort.Strings(dists)
 	}
 	return online
 }
@@ -48,17 +69,17 @@ func loadOnlineDists(reg InstanceRegistry) (onlineDists, error) {
 	return onlineDistsFrom(instances), nil
 }
 
-func (o onlineDists) missingWorker(dist string, types []monitoring.InstanceType) string {
-	for _, instanceType := range types {
-		dists := o[instanceType]
+func (o onlineDists) missingWorker(dist string, needs []workerNeed) string {
+	for _, need := range needs {
+		dists := o[need]
 		if containsString(dists, dist) {
 			continue
 		}
 		if len(dists) == 0 {
-			return fmt.Sprintf("no %s worker is online, so nothing serves dist '%s'", instanceType, dist)
+			return fmt.Sprintf("no %s worker is online, so nothing serves dist '%s'", need, dist)
 		}
 		return fmt.Sprintf("no online %s worker serves dist '%s' (online %s dists: %s)",
-			instanceType, dist, instanceType, strings.Join(dists, ", "))
+			need, dist, need, strings.Join(dists, ", "))
 	}
 	return ""
 }
@@ -72,7 +93,7 @@ func containsString(list []string, s string) bool {
 	return false
 }
 
-func requireOnlineWorkers(reg InstanceRegistry, dist string, types []monitoring.InstanceType) error {
+func requireOnlineWorkers(reg InstanceRegistry, dist string, needs []workerNeed) error {
 	if reg == nil {
 		return nil
 	}
@@ -82,7 +103,7 @@ func requireOnlineWorkers(reg InstanceRegistry, dist string, types []monitoring.
 		return httputil.NewHTTPError(http.StatusServiceUnavailable,
 			"cannot check which workers are online, so the job was not queued; try again")
 	}
-	if reason := online.missingWorker(dist, types); reason != "" {
+	if reason := online.missingWorker(dist, needs); reason != "" {
 		return httputil.NewHTTPError(http.StatusUnprocessableEntity, reason+"; the job was not queued")
 	}
 	return nil

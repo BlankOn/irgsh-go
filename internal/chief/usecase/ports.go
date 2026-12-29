@@ -10,7 +10,7 @@ import (
 type TaskQueue interface {
 	// SendBuildChain queues a build -> repo task chain on the given
 	// distribution's queue.
-	SendBuildChain(taskUUID, dist string, payload []byte) error
+	SendBuildChain(taskUUID, dist, arch string, payload []byte) error
 	// SendISOTask queues a single ISO build task on the given distribution's
 	// queue.
 	SendISOTask(taskUUID, dist string, payload []byte) error
