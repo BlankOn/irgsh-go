@@ -91,6 +91,14 @@ successful, complete build advances the pipeline. Chief then sends a `repo` task
 to the same distribution queue. Repo downloads the bundle, injects it with
 reprepro, exports the archive, and uploads its log.
 
+A repo task publishes one architecture and rejects an artifact built for another.
+A forced or experimental publication removes only that architecture's packages,
+plus the `Architecture: all` packages the artifact carries, which every
+architecture shares. The source package is shared too: an identical published
+source is kept, and a different source at the same version is rejected unless
+the job replaces it. The source is injected first, so a rejected one leaves the
+archive unchanged.
+
 Experimental packages use `<dist>-experimental` as a separate suite. The package
 component remains the submission's component; experimental is never represented
 as a component.

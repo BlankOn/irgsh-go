@@ -28,6 +28,10 @@ make build
 `make test` writes `coverage.txt`. Run `make coverage` only when you want to open
 the HTML coverage report.
 
+Repo publishing tests run the real `reprepro` in temporary directories. They
+also need `dpkg-dev` and `wget`, are skipped when a tool is missing, and fail
+instead when `CI` is set.
+
 ## Local credentials and configuration
 
 Use a dedicated test GPG key. Never use a production signing key or copy private

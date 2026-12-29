@@ -219,144 +219,24 @@ func Repo(payload string) (err error) {
 	if irgshConfig.IsDev {
 		gnupgDir = ""
 	}
-	if raw["isExperimental"].(bool) {
-		// Ignore version conflict
-		cmdStr = fmt.Sprintf(`mkdir -p %s/%s && cd %s/%s/ && \
-		%s reprepro -v -v -v --nothingiserror remove %s \
-		$(cat %s/artifacts/%s/*.dsc | grep 'Source:' | cut -d ' ' -f 2)`,
-			irgshConfig.Repo.Workdir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			irgshConfig.Repo.Workdir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			gnupgDir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			irgshConfig.Repo.Workdir,
-			taskUUID,
-		)
-		_, errExp := systemutil.CmdExec(
-			cmdStr,
-			"This is experimental package, remove any existing package.",
-			logPath,
-		)
-		if errExp != nil {
-			// Ignore err
-			fmt.Printf("error: %v\n", errExp)
-		}
-	}
-
-	// Handle force version - remove specific version before injecting
-	forceVersion, ok := raw["forceVersion"].(bool)
-	if ok && forceVersion && !raw["isExperimental"].(bool) {
-		// Construct the full version string
-		packageName := raw["packageName"].(string)
-		packageVersion := raw["packageVersion"].(string)
-		packageExtendedVersion, _ := raw["packageExtendedVersion"].(string)
-		fullVersion := packageVersion
-		if packageExtendedVersion != "" {
-			fullVersion = packageVersion + "-" + packageExtendedVersion
-		}
-
-		// Remove the specific source version from the repository
-		cmdStr = fmt.Sprintf(`mkdir -p %s/%s && cd %s/%s/ && \
-		%s reprepro -v -v -v --nothingiserror removesrc %s %s %s`,
-			irgshConfig.Repo.Workdir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			irgshConfig.Repo.Workdir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			gnupgDir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			packageName,
-			fullVersion,
-		)
-		_, errForce := systemutil.CmdExec(
-			cmdStr,
-			fmt.Sprintf("Force version: removing existing source package %s version %s", packageName, fullVersion),
-			logPath,
-		)
-		if errForce != nil {
-			// Ignore err - package might not exist yet
-			fmt.Printf("error (ignored): %v\n", errForce)
-		}
-
-		// Remove the binary packages as well
-		cmdStr = fmt.Sprintf(`mkdir -p %s/%s && cd %s/%s/ && \
-		%s reprepro -v -v -v --nothingiserror remove %s %s`,
-			irgshConfig.Repo.Workdir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			irgshConfig.Repo.Workdir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			gnupgDir,
-			irgshConfig.Repo.DistCodename+experimentalSuffix,
-			packageName,
-		)
-		_, errForce = systemutil.CmdExec(
-			cmdStr,
-			fmt.Sprintf("Force version: removing existing binary packages for %s", packageName),
-			logPath,
-		)
-		if errForce != nil {
-			// Ignore err - package might not exist yet
-			fmt.Printf("error (ignored): %v\n", errForce)
-		}
-	}
-
-	// Injecting the package
-	cmdStr = fmt.Sprintf(`mkdir -p %s/%s && cd %s/%s/ && \
-	%s reprepro -v -v -v --nothingiserror --component %s includedeb %s %s/artifacts/%s/*.deb`,
-		irgshConfig.Repo.Workdir,
-		irgshConfig.Repo.DistCodename+experimentalSuffix,
-		irgshConfig.Repo.Workdir,
-		irgshConfig.Repo.DistCodename+experimentalSuffix,
-		gnupgDir,
-		raw["component"],
-		irgshConfig.Repo.DistCodename+experimentalSuffix,
-		irgshConfig.Repo.Workdir,
-		taskUUID,
-	)
-
-	_, err = systemutil.CmdExec(
-		cmdStr,
-		"Injecting the deb files from artifact to the repository",
-		logPath,
-	)
+	forceVersion, _ := raw["forceVersion"].(bool)
+	dist := irgshConfig.Repo.DistCodename + experimentalSuffix
+	failedStep, err := packageInjection{
+		logPath:        logPath,
+		artifactDir:    artifactDir + "/" + taskUUID,
+		distDir:        irgshConfig.Repo.Workdir + "/" + dist,
+		dist:           dist,
+		gnupgDir:       gnupgDir,
+		component:      component,
+		arch:           jobArch(raw),
+		isExperimental: isExperimental,
+		replace:        isExperimental || forceVersion,
+	}.inject()
 	if err != nil {
 		fmt.Printf("error: %v\n", err)
-		systemutil.WriteLog(logPath, "[ REPO FAILED ] Failed to inject deb files: "+systemutil.FailureSummary(err))
+		systemutil.WriteLog(logPath, "[ REPO FAILED ] "+failedStep+": "+systemutil.FailureSummary(err))
 		uploadLog(logPath, taskUUID)
-		return
-	}
-
-	// Injecting source package via .dsc (avoids checksum mismatch between
-	// CLI-built .deb and builder-built .deb that .changes would reference)
-	ignoreDistribution := ""
-	if raw["isExperimental"].(bool) {
-		ignoreDistribution = "--ignore=wrongdistribution"
-	}
-
-	cmdStr = fmt.Sprintf(`mkdir -p %s/%s && cd %s/%s/ && \
-	%s reprepro -v -v -v --nothingiserror %s --component %s includedsc %s %s/artifacts/%s/*.dsc`,
-		irgshConfig.Repo.Workdir,
-		irgshConfig.Repo.DistCodename+experimentalSuffix,
-		irgshConfig.Repo.Workdir,
-		irgshConfig.Repo.DistCodename+experimentalSuffix,
-		gnupgDir,
-		ignoreDistribution,
-		raw["component"],
-		irgshConfig.Repo.DistCodename+experimentalSuffix,
-		irgshConfig.Repo.Workdir,
-		taskUUID,
-	)
-
-	_, err = systemutil.CmdExec(
-		cmdStr,
-		"Injecting the dsc file from artifact to the repository",
-		logPath,
-	)
-	if err != nil {
-		fmt.Printf("error: %v\n", err)
-		systemutil.WriteLog(logPath, "[ REPO FAILED ] Failed to inject dsc file: "+systemutil.FailureSummary(err))
-		uploadLog(logPath, taskUUID)
-		return
+		return err
 	}
 
 	cmdStr = fmt.Sprintf("mkdir -p %s/%s && cd %s/%s/ && %s reprepro -v -v -v export",
