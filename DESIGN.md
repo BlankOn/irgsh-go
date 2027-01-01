@@ -97,8 +97,9 @@ selected with `--arch`. The jobs share a submission ID, and each has its own
 pipeline ID, log, state, retry, and cancellation. The first job keeps the
 submission's pipeline ID. The `Architecture: all` packages are built only by the
 first configured architecture the package supports, amd64 before any other, even
-when `--arch` leaves it out, so two builds never publish differing copies. The
-first job needs an online builder or the submission is rejected. Another one without
+when `--arch` leaves it out, so two builds never publish differing copies. A
+source with only such packages gets one job, which the dashboard shows as `all`
+with the architectures it is published for. The first job needs an online builder or the submission is rejected. Another one without
 a builder is recorded as failed and can be retried, so it never blocks the first.
 
 A repo task publishes one architecture and rejects an artifact built for another.

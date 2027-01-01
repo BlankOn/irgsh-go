@@ -22,6 +22,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     arch TEXT NOT NULL DEFAULT 'amd64',
     submission_id TEXT NOT NULL DEFAULT '',
     force_version BOOLEAN NOT NULL DEFAULT FALSE,
+    shared_only BOOLEAN NOT NULL DEFAULT FALSE,
     created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
@@ -79,4 +80,5 @@ var columnMigrations = []columnMigration{
 	{table: "jobs", column: "arch", definition: "TEXT NOT NULL DEFAULT 'amd64'"},
 	{table: "jobs", column: "submission_id", definition: "TEXT NOT NULL DEFAULT ''"},
 	{table: "jobs", column: "force_version", definition: "BOOLEAN NOT NULL DEFAULT FALSE"},
+	{table: "jobs", column: "shared_only", definition: "BOOLEAN NOT NULL DEFAULT FALSE"},
 }

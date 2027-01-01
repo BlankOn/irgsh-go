@@ -27,6 +27,7 @@ type JobInfo struct {
 	Arch           string    `json:"arch"`
 	SubmissionID   string    `json:"submission_id"`
 	ForceVersion   bool      `json:"force_version"`
+	SharedOnly     bool      `json:"shared_only"`
 }
 
 // JobStore handles job persistence in SQLite
@@ -50,7 +51,7 @@ const selectJobs = `
 		SELECT task_uuid, dist, package_name, package_version, maintainer, component,
 			   is_experimental, submitted_at, state, current_stage, build_state,
 			   repo_state, package_url, source_url, package_branch, source_branch,
-			   arch, submission_id, force_version
+			   arch, submission_id, force_version, shared_only
 		FROM jobs`
 
 func scanJob(row interface{ Scan(...interface{}) error }) (*JobInfo, error) {
@@ -59,7 +60,7 @@ func scanJob(row interface{ Scan(...interface{}) error }) (*JobInfo, error) {
 		&job.TaskUUID, &job.Dist, &job.PackageName, &job.PackageVersion, &job.Maintainer, &job.Component,
 		&job.IsExperimental, &job.SubmittedAt, &job.State, &job.CurrentStage, &job.BuildState,
 		&job.RepoState, &job.PackageURL, &job.SourceURL, &job.PackageBranch, &job.SourceBranch,
-		&job.Arch, &job.SubmissionID, &job.ForceVersion,
+		&job.Arch, &job.SubmissionID, &job.ForceVersion, &job.SharedOnly,
 	)
 	return &job, err
 }
@@ -71,8 +72,8 @@ func (s *JobStore) RecordJob(job JobInfo) error {
 			task_uuid, dist, package_name, package_version, maintainer, component,
 			is_experimental, submitted_at, state, current_stage, build_state,
 			repo_state, package_url, source_url, package_branch, source_branch,
-			arch, submission_id, force_version
-		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+			arch, submission_id, force_version, shared_only
+		) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(task_uuid) DO UPDATE SET
 			dist = excluded.dist,
 			package_name = excluded.package_name,
@@ -91,6 +92,7 @@ func (s *JobStore) RecordJob(job JobInfo) error {
 			arch = excluded.arch,
 			submission_id = excluded.submission_id,
 			force_version = excluded.force_version,
+			shared_only = excluded.shared_only,
 			updated_at = CURRENT_TIMESTAMP
 	`
 
@@ -98,7 +100,7 @@ func (s *JobStore) RecordJob(job JobInfo) error {
 		job.TaskUUID, job.Dist, job.PackageName, job.PackageVersion, job.Maintainer, job.Component,
 		job.IsExperimental, job.SubmittedAt, job.State, job.CurrentStage, job.BuildState,
 		job.RepoState, job.PackageURL, job.SourceURL, job.PackageBranch, job.SourceBranch,
-		job.Arch, job.SubmissionID, job.ForceVersion,
+		job.Arch, job.SubmissionID, job.ForceVersion, job.SharedOnly,
 	)
 	if err != nil {
 		return fmt.Errorf("failed to record job: %w", err)

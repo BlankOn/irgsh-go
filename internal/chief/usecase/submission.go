@@ -125,7 +125,7 @@ func (ss *SubmissionService) SubmitPackage(submission domain.Submission) (domain
 	response := domain.SubmitPayloadResponse{PipelineID: submission.TaskUUID}
 	for i, target := range targets {
 		job := submission
-		job.Arch, job.ArchOnly = target.Arch, target.ArchOnly
+		job.Arch, job.ArchOnly, job.SharedOnly = target.Arch, target.ArchOnly, target.SharedOnly
 		if i == 0 {
 			if err := ss.queueBuild(job); err != nil {
 				return domain.SubmitPayloadResponse{}, err
@@ -232,6 +232,7 @@ func (ss *SubmissionService) RetryPipeline(oldTaskUUID, arch string) (domain.Sub
 		Component:             job.Component,
 		IsExperimental:        job.IsExperimental,
 		ForceVersion:          job.ForceVersion,
+		SharedOnly:            job.SharedOnly && arch == jobArch(job),
 		PackageBranch:         job.PackageBranch,
 		SourceBranch:          job.SourceBranch,
 	}

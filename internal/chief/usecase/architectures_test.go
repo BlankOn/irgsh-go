@@ -27,18 +27,18 @@ func TestSelectTargets(t *testing.T) {
 		configured []string
 		want       []buildTarget
 	}{
-		{"any", both, []buildTarget{{"amd64", false}, {"arm64", true}}},
-		{"any all", both, []buildTarget{{"amd64", false}, {"arm64", true}}},
-		{"linux-any", both, []buildTarget{{"amd64", false}, {"arm64", true}}},
-		{"any-arm64", both, []buildTarget{{"arm64", false}}},
-		{"gnu-any-any", both, []buildTarget{{"amd64", false}, {"arm64", true}}},
+		{"any", both, []buildTarget{{"amd64", false, false}, {"arm64", true, false}}},
+		{"any all", both, []buildTarget{{"amd64", false, false}, {"arm64", true, false}}},
+		{"linux-any", both, []buildTarget{{"amd64", false, false}, {"arm64", true, false}}},
+		{"any-arm64", both, []buildTarget{{"arm64", false, false}}},
+		{"gnu-any-any", both, []buildTarget{{"amd64", false, false}, {"arm64", true, false}}},
 		{"musl-linux-any kfreebsd-any", both, nil},
-		{"all", both, []buildTarget{{"amd64", false}}},
-		{"arm64 all", both, []buildTarget{{"arm64", false}}},
-		{"amd64 i386", both, []buildTarget{{"amd64", false}}},
+		{"all", both, []buildTarget{{"amd64", false, true}}},
+		{"arm64 all", both, []buildTarget{{"arm64", false, false}}},
+		{"amd64 i386", both, []buildTarget{{"amd64", false, false}}},
 		{"i386", both, nil},
-		{"any", []string{"arm64"}, []buildTarget{{"arm64", false}}},
-		{"any", []string{"amd64", "arm64", "amd64"}, []buildTarget{{"amd64", false}, {"arm64", true}}},
+		{"any", []string{"arm64"}, []buildTarget{{"arm64", false, false}}},
+		{"any", []string{"amd64", "arm64", "amd64"}, []buildTarget{{"amd64", false, false}, {"arm64", true, false}}},
 	} {
 		assert.Equal(t, tc.want, selectTargets(strings.Fields(tc.supported), tc.configured), "%s on %v", tc.supported, tc.configured)
 	}
@@ -135,10 +135,10 @@ func TestSubmitPackage_CreatesOneJobPerArchitecture(t *testing.T) {
 	require.Len(t, f.sent, 2)
 	assert.Equal(t, resp.PipelineID, f.sent[0].uuid)
 	assert.NotEqual(t, f.sent[0].uuid, f.sent[1].uuid)
-	for i, want := range []buildTarget{{"amd64", false}, {"arm64", true}} {
+	for i, want := range []buildTarget{{"amd64", false, false}, {"arm64", true, false}} {
 		sent := f.sent[i]
 		assert.Equal(t, want.Arch, sent.arch)
-		assert.Equal(t, want, buildTarget{sent.payload.Arch, sent.payload.ArchOnly})
+		assert.Equal(t, want, buildTarget{sent.payload.Arch, sent.payload.ArchOnly, false})
 		assert.Equal(t, sent.uuid, sent.payload.TaskUUID)
 		assert.FileExists(t, f.files.SubmissionTarballPath(sent.uuid))
 		assert.Equal(t, domain.PackageBuild{PipelineID: sent.uuid, Arch: want.Arch, State: "PENDING"}, resp.Builds[i])
@@ -199,7 +199,7 @@ func TestSubmitPackage_ArchitectureSelection(t *testing.T) {
 		require.NoError(t, err)
 		require.Len(t, f.sent, 1)
 		assert.Equal(t, resp.PipelineID, f.sent[0].uuid)
-		assert.Equal(t, buildTarget{"arm64", true}, buildTarget{f.sent[0].payload.Arch, f.sent[0].payload.ArchOnly})
+		assert.Equal(t, buildTarget{"arm64", true, false}, buildTarget{f.sent[0].payload.Arch, f.sent[0].payload.ArchOnly, false})
 	})
 	t.Run("amd64 only by default", func(t *testing.T) {
 		f := newFanOut(t, "", "amd64", "arm64")
@@ -281,4 +281,29 @@ func TestBuildJobView_ShowsArchitecture(t *testing.T) {
 	assert.Equal(t, "arm64", view.Arch)
 	assert.Equal(t, "FAILED (not queued)", view.StatusText)
 	assert.Equal(t, "amd64", buildJobView(&storage.JobInfo{State: "DONE", SubmittedAt: time.Now()}, time.UTC).Arch)
+}
+
+func TestDashboard_SharedPackagesShowEveryArchitecture(t *testing.T) {
+	f := newFanOut(t, "amd64 arm64", "amd64", "arm64")
+	shared, err := f.submit("all")
+	require.NoError(t, err)
+	require.Len(t, shared.Builds, 1)
+	_, err = f.svc.RetryPipeline(shared.PipelineID, "")
+	require.NoError(t, err)
+	_, err = f.submit("any all")
+	require.NoError(t, err)
+
+	repo := instance(monitoring.InstanceTypeRepo, "sinambung", monitoring.StatusOnline)
+	repo.DistArchitectures = "amd64 arm64"
+	other := instance(monitoring.InstanceTypeRepo, "verbeek", monitoring.StatusOnline)
+	other.DistArchitectures = "amd64"
+	shown := func(instances ...*monitoring.InstanceInfo) []string {
+		var archs []string
+		for _, view := range (&DashboardService{taskQueue: &mockTaskQueue{}, jobStore: f.store}).buildJobViews(nil, instances) {
+			archs = append(archs, view.Arch)
+		}
+		return archs
+	}
+	assert.ElementsMatch(t, []string{"all (amd64, arm64)", "all (amd64, arm64)", "amd64", "arm64"}, shown(other, repo))
+	assert.ElementsMatch(t, []string{"all", "all", "amd64", "arm64"}, shown(other), "no repo worker for the dist")
 }

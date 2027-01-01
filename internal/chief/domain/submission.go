@@ -12,6 +12,7 @@ type Submission struct {
 	Dist                   string   `json:"dist"`
 	Arch                   string   `json:"arch"`
 	ArchOnly               bool     `json:"archOnly,omitempty"`
+	SharedOnly             bool     `json:"-"`
 	Architectures          []string `json:"architectures,omitempty"`
 	PackageName            string   `json:"packageName"`
 	PackageVersion         string   `json:"packageVersion"`

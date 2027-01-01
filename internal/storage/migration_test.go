@@ -113,7 +113,7 @@ func TestMigration_PackageJobsFromBeforeArchitecturesAreAmd64(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, column := range []string{"arch", "submission_id", "force_version"} {
+	for _, column := range []string{"arch", "submission_id", "force_version", "shared_only"} {
 		if _, err := db.Exec("ALTER TABLE jobs DROP COLUMN " + column); err != nil {
 			t.Fatal(err)
 		}
@@ -133,7 +133,7 @@ func TestMigration_PackageJobsFromBeforeArchitecturesAreAmd64(t *testing.T) {
 	if err != nil || len(jobs) != 1 {
 		t.Fatalf("jobs = %v, err = %v", jobs, err)
 	}
-	if jobs[0].Arch != "amd64" || jobs[0].SubmissionID != "" || jobs[0].ForceVersion {
+	if jobs[0].Arch != "amd64" || jobs[0].SubmissionID != "" || jobs[0].ForceVersion || jobs[0].SharedOnly {
 		t.Fatalf("unexpected migrated job: %+v", jobs[0])
 	}
 }

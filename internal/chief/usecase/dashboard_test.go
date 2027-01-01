@@ -353,7 +353,7 @@ func TestDashboardService_RenderLogViewerHTML(t *testing.T) {
 
 func TestDashboardService_BuildJobViews_NilJobStore(t *testing.T) {
 	ds := &DashboardService{jobStore: nil}
-	views := ds.buildJobViews(nil)
+	views := ds.buildJobViews(nil, nil)
 	assert.Nil(t, views)
 }
 

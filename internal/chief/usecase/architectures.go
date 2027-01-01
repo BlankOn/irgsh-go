@@ -21,8 +21,9 @@ import (
 )
 
 type buildTarget struct {
-	Arch     string
-	ArchOnly bool
+	Arch       string
+	ArchOnly   bool
+	SharedOnly bool
 }
 
 func packageTaskUUID(at time.Time, fingerprint, packageName string) string {
@@ -137,7 +138,7 @@ func selectTargets(supported, configured []string) []buildTarget {
 		}
 	}
 	if len(targets) == 0 && slices.Contains(supported, "all") {
-		return []buildTarget{{Arch: ordered[0]}}
+		return []buildTarget{{Arch: ordered[0], SharedOnly: true}}
 	}
 	return targets
 }
@@ -218,6 +219,7 @@ func (ss *SubmissionService) recordPackageJob(submission domain.Submission, subm
 		Component:      submission.Component,
 		IsExperimental: submission.IsExperimental,
 		ForceVersion:   submission.ForceVersion,
+		SharedOnly:     submission.SharedOnly,
 		SubmittedAt:    submission.Timestamp,
 		State:          state,
 		PackageURL:     submission.PackageURL,

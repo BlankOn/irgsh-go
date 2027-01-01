@@ -218,7 +218,7 @@ func (d *DashboardService) buildDashboardData() DashboardData {
 		data.Summary = buildSummaryView(summary)
 		data.Workers = buildWorkerViews(instances)
 	}
-	data.Jobs = d.buildJobViews(online)
+	data.Jobs = d.buildJobViews(online, instances)
 	data.ISOJobs = d.buildISOJobViews(online)
 	data.ImportJobs = d.buildImportJobViews(online)
 
@@ -285,7 +285,7 @@ func buildWorkerViews(instances []*monitoring.InstanceInfo) []WorkerView {
 	return views
 }
 
-func (d *DashboardService) buildJobViews(online onlineDists) []JobView {
+func (d *DashboardService) buildJobViews(online onlineDists, instances []*monitoring.InstanceInfo) []JobView {
 	if d.jobStore == nil {
 		return nil
 	}
@@ -308,6 +308,9 @@ func (d *DashboardService) buildJobViews(online onlineDists) []JobView {
 	views := make([]JobView, 0, len(jobs))
 	for _, job := range jobs {
 		view := buildJobView(job, jakartaLoc)
+		if job.SharedOnly {
+			view.Arch = sharedArchitectures(job.Dist, instances)
+		}
 		if online != nil && !storage.IsTerminalState(job.State) && job.State != "UNKNOWN" {
 			needed := packageWorkers(jobArch(job))
 			if job.BuildState == "SUCCESS" {
@@ -676,6 +679,15 @@ func markStuck(reason, class, text *string, spinner *bool, missing string) {
 	*class = "status-offline"
 	*text = "STUCK"
 	*spinner = false
+}
+
+func sharedArchitectures(dist string, instances []*monitoring.InstanceInfo) string {
+	for _, inst := range instances {
+		if inst.InstanceType == monitoring.InstanceTypeRepo && inst.Dist == dist && inst.DistArchitectures != "" {
+			return "all (" + displayedArchitectures(inst) + ")"
+		}
+	}
+	return "all"
 }
 
 func displayedArchitectures(inst *monitoring.InstanceInfo) string {
